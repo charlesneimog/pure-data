@@ -12,6 +12,7 @@
 #include "m_pd.h"
 
 #include "g_all_guis.h"
+#include "g_api.h"
 #include <math.h>
 
 #define LMARGIN 3
@@ -59,33 +60,33 @@ static void slider_draw_io(t_slider* x, t_glist* glist, int old_snd_rcv_flags)
     }
 
     sprintf(tag, "%pOUT%d", x, 0);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!x->x_gui.x_fsf.x_snd_able)
     {
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos - lmargin, ypos + x->x_gui.x_h + bmargin + zoom - ioh,
             xpos - lmargin + iow, ypos + x->x_gui.x_h + bmargin,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 2, tags);
+            THISGUI->i_foregroundcolor,
+            THISGUI->i_foregroundcolor,
+            2, tags);
 
             /* keep knob above outlet */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_knob);
+        pdgui_canvas_lower(canvas, tag, tag_knob);
     }
 
     sprintf(tag, "%pIN%d", x, 0);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!x->x_gui.x_fsf.x_rcv_able)
     {
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos - lmargin, ypos - tmargin,
             xpos - lmargin + iow, ypos - tmargin - zoom + ioh,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 2, tags);
+            THISGUI->i_foregroundcolor,
+            THISGUI->i_foregroundcolor,
+            2, tags);
 
             /* keep knob above inlet */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_knob);
+        pdgui_canvas_lower(canvas, tag, tag_knob);
     }
 }
 
@@ -139,31 +140,27 @@ static void slider_draw_config(t_slider* x, t_glist* glist)
     slider_knob_position(x, glist, val, &a, &b, &c, &d);
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords_intlist(canvas, tag, 4, (int[]){
         xpos - lmargin, ypos - tmargin,
-        xpos + x->x_gui.x_w + rmargin, ypos + x->x_gui.x_h + bmargin);
-    pdgui_vmess(0, "crs ri rk rk", canvas, "itemconfigure", tag,
-        "-width", zoom,
-        "-fill", x->x_gui.x_bcol,
-        "-outline", THISGUI->i_foregroundcolor);
+        xpos + x->x_gui.x_w + rmargin, ypos + x->x_gui.x_h + bmargin});
+    pdgui_canvas_itemconfigure_width_fill_outline(canvas, tag,
+        zoom, x->x_gui.x_bcol, THISGUI->i_foregroundcolor);
 
     sprintf(tag, "%pKNOB", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
-        a, b, c, d);
-    pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-        "-width", 1 + 2 * zoom,
-        "-outline", x->x_gui.x_fcol);
+    pdgui_canvas_coords_intlist(canvas, tag, 4, (int[]){a, b, c, d});
+    pdgui_canvas_itemconfigure_width_fill(canvas, tag,
+        1 + 2 * zoom, x->x_gui.x_fcol);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos + x->x_gui.x_ldx * zoom, ypos + x->x_gui.x_ldy * zoom);
 
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", THISGUI->i_selectcolor);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", THISGUI->i_selectcolor);
     else
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", x->x_gui.x_lcol);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", x->x_gui.x_lcol);
     iemgui_dolabel(x, &x->x_gui, x->x_gui.x_lab, 1);
 }
 
@@ -176,16 +173,13 @@ static void slider_draw_new(t_slider *x, t_glist *glist)
 
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-         0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pKNOB", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-         0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-         0, 0, "-anchor", "w", "-tags", 4, tags);
+    pdgui_canvas_create_text(canvas, 0, 0, "w", 4, tags);
 
     slider_draw_config(x, glist);
     (*x->x_gui.x_draw)(x, x->x_gui.x_glist, IEM_GUI_DRAW_MODE_IO);
@@ -201,9 +195,9 @@ static void slider_draw_select(t_slider* x, t_glist* glist)
         col = lcol = THISGUI->i_selectcolor;
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-outline", col);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", col);
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", lcol);
+    pdgui_canvas_itemconfigure_fill(canvas, tag, lcol);
 }
 
 static void slider_draw_update(t_gobj *client, t_glist *glist)
@@ -221,7 +215,7 @@ static void slider_draw_update(t_gobj *client, t_glist *glist)
         sprintf(tag, "%pKNOB", x);
 
         slider_knob_position(x, glist, val, &a, &b, &c, &d);
-        pdgui_vmess(0, "crs iiii", canvas, "coords", tag, a, b, c, d);
+        pdgui_canvas_coords_intlist(canvas, tag, 4, (int[]){a, b, c, d});
     }
 }
 

@@ -9,6 +9,7 @@ that didn't really belong anywhere. */
 #include "s_stuff.h"
 #include "m_imp.h"
 #include "g_canvas.h"   /* for GUI queueing stuff */
+#include "g_api.h"
 #include "s_net.h"
 #include <errno.h>
 #ifndef _WIN32
@@ -990,7 +991,7 @@ static int sys_flushqueue(void)
     {
         if (INTER->i_bytessincelastping >= GUI_BYTESPERPING)
         {
-            pdgui_vmess("pdtk_ping", "");
+            pdgui_ping();
             INTER->i_bytessincelastping = 0;
             INTER->i_waitingforping = 1;
             return (1);
@@ -1112,23 +1113,18 @@ void sys_gui_preferences(void)
     const char**temppath = namelist2strings(STUFF->st_temppath, &ntemp);
     const char**staticpath = namelist2strings(STUFF->st_staticpath, &nstatic);
     const char**startuplibs = namelist2strings(STUFF->st_externlist, &nlibs);
-    pdgui_vmess("::dialog_path::set_paths", "SSS"
-                , nsearch, searchpath
-                , ntemp, temppath
-                , nstatic, staticpath
-                );
+    pdgui_dialog_path_set_paths(nsearch, searchpath,
+                ntemp, temppath,
+                nstatic, staticpath);
 
         /* send the list of loaded libraries ... */
-    pdgui_vmess("::dialog_startup::set_libraries", "S"
-                , nlibs, startuplibs
-                );
+    pdgui_dialog_startup_set_libraries(nlibs, startuplibs);
 
     sys_vgui("set_escaped ::sys_verbose %d\n", sys_verbose);
     sys_vgui("set_escaped ::sys_use_stdpath %d\n", sys_usestdpath);
     sys_vgui("set_escaped ::sys_defeatrt %d\n", sys_defeatrt);
     sys_vgui("set_escaped ::sys_zoom_open %d\n", (sys_zoom_open == 2));
-    pdgui_vmess("::dialog_startup::set_flags", "s",
-                (sys_flags? sys_flags->s_name : ""));
+    pdgui_dialog_startup_set_flags(sys_flags ? sys_flags->s_name : "");
 
     freebytes(searchpath, nsearch * sizeof(*searchpath));
     freebytes(temppath, ntemp * sizeof(*temppath));
@@ -1318,362 +1314,18 @@ static void sys_init_deken(void)
     init_deken_arch();
         /* only send the arch info, if we are sure about it... */
     if (deken_OS && deken_CPU && deken_CPU[0])
-        pdgui_vmess("::deken::set_platform", "ssff",
-                 deken_OS, deken_CPU[0],
-                 8. * sizeof(char*),
-                 8. * sizeof(t_float));
+        pdgui_deken_set_platform(deken_OS, deken_CPU[0],
+             8. * sizeof(char*),
+             8. * sizeof(t_float));
 }
 
 static int sys_do_startgui(const char *libdir)
 {
-    char quotebuf[MAXPDSTRING];
-    char apibuf[256], apibuf2[256];
-    struct addrinfo *ailist = NULL, *ai;
-    int sockfd = -1;
-    int portno = -1;
-#ifndef _WIN32
-    int stdinpipe[2];
-    pid_t childpid;
-#endif /* _WIN32 */
+    pdgui_ctx *ctx = pdgui_newctx();
+    ctx->libdir = strdup(libdir);
+    pdgui_init(ctx);
+    return 0;
 
-    sys_init_fdpoll();
-
-    if (sys_guisetportnumber)  /* GUI exists and sent us a port number */
-    {
-        int status;
-#ifdef __APPLE__
-            /* guisock might be 1 or 2, which will have offensive results
-            if somebody writes to stdout or stderr - so we just open a few
-            files to try to fill fds 0 through 2.  (I tried using dup()
-            instead, which would seem the logical way to do this, but couldn't
-            get it to work.) */
-        int burnfd1 = open("/dev/null", 0), burnfd2 = open("/dev/null", 0),
-            burnfd3 = open("/dev/null", 0);
-        if (burnfd1 > 2)
-            close(burnfd1);
-        if (burnfd2 > 2)
-            close(burnfd2);
-        if (burnfd3 > 2)
-            close(burnfd3);
-#endif
-
-        /* get addrinfo list using hostname & port */
-        status = addrinfo_get_list(&ailist,
-            LOCALHOST, sys_guisetportnumber, SOCK_STREAM);
-        if (status != 0)
-        {
-            fprintf(stderr,
-                "localhost not found (inet protocol not installed?)\n%s (%d)",
-                gai_strerror(status), status);
-            return (1);
-        }
-
-        /* Sort to IPv4 for now as the Pd gui uses IPv4. */
-        addrinfo_sort_list(&ailist, addrinfo_ipv4_first);
-
-        /* We don't know in advance whether the GUI uses IPv4 or IPv6,
-           so we try both and pick the one which works. */
-        for (ai = ailist; ai != NULL; ai = ai->ai_next)
-        {
-            /* create a socket */
-            sockfd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-            if (sockfd < 0)
-                continue;
-#ifndef _WIN32
-            if(fcntl(sockfd, F_SETFD, FD_CLOEXEC) < 0)
-                perror("close-on-exec");
-#endif
-        #if 1
-            if (socket_set_boolopt(sockfd, IPPROTO_TCP, TCP_NODELAY, 1) < 0)
-                fprintf(stderr, "setsockopt (TCP_NODELAY) failed");
-        #endif
-            /* try to connect */
-            if (socket_connect(sockfd, ai->ai_addr, ai->ai_addrlen, 10.f) < 0)
-            {
-                sys_closesocket(sockfd);
-                sockfd = -1;
-                continue;
-            }
-            /* this addr worked */
-            break;
-        }
-        freeaddrinfo(ailist);
-
-        /* confirm that we could connect */
-        if (sockfd < 0)
-        {
-            sys_sockerror("connecting stream socket");
-            return (1);
-        }
-
-        INTER->i_guisock = sockfd;
-    }
-    else    /* default behavior: start up the GUI ourselves. */
-    {
-        struct sockaddr_storage addr;
-        int status;
-#ifdef _WIN32
-        char scriptbuf[MAXPDSTRING+30], wishbuf[MAXPDSTRING+30];
-        STARTUPINFO si;
-        PROCESS_INFORMATION pi;
-#else
-        const char *guicmd;
-#endif
-        char cmdbuf[4*MAXPDSTRING];
-        /* get addrinfo list using hostname (get random port from OS) */
-        status = addrinfo_get_list(&ailist, LOCALHOST, 0, SOCK_STREAM);
-        if (status != 0)
-        {
-            fprintf(stderr,
-                "localhost not found (inet protocol not installed?)\n%s (%d)",
-                gai_strerror(status), status);
-            return (1);
-        }
-        /* we prefer the IPv4 addresses because the GUI might not be IPv6 capable. */
-        addrinfo_sort_list(&ailist, addrinfo_ipv4_first);
-        /* try each addr until we find one that works */
-        for (ai = ailist; ai != NULL; ai = ai->ai_next)
-        {
-            sockfd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-            if (sockfd < 0)
-                continue;
-#ifndef _WIN32
-            if(fcntl(sockfd, F_SETFD, FD_CLOEXEC) < 0)
-                perror("close-on-exec");
-#endif
-        #if 1
-            /* ask OS to allow another process to reopen this port after we close it */
-            if (socket_set_boolopt(sockfd, SOL_SOCKET, SO_REUSEADDR, 1) < 0)
-                fprintf(stderr, "setsockopt (SO_REUSEADDR) failed\n");
-        #endif
-        #if 1
-            /* stream (TCP) sockets are set NODELAY */
-            if (socket_set_boolopt(sockfd, IPPROTO_TCP, TCP_NODELAY, 1) < 0)
-                fprintf(stderr, "setsockopt (TCP_NODELAY) failed");
-        #endif
-            /* name the socket */
-            if (bind(sockfd, ai->ai_addr, ai->ai_addrlen) < 0)
-            {
-                socket_close(sockfd);
-                sockfd = -1;
-                continue;
-            }
-            /* this addr worked */
-            memcpy(&addr, ai->ai_addr, ai->ai_addrlen);
-            break;
-        }
-        freeaddrinfo(ailist);
-
-        /* confirm that socket/bind worked */
-        if (sockfd < 0)
-        {
-            sys_sockerror("bind");
-            return (1);
-        }
-        /* get the actual port number */
-        portno = socket_get_port(sockfd);
-        if (sys_verbose) fprintf(stderr, "port %d\n", portno);
-
-#ifndef _WIN32
-        if (sys_guicmd)
-        {
-            sprintf(cmdbuf, "\"%s\" %d\n", sys_guicmd, portno);
-            guicmd = cmdbuf;
-        }
-        else
-        {
-#ifdef __APPLE__
-            int i;
-            struct stat statbuf;
-            glob_t glob_buffer;
-            char *homedir = getenv("HOME");
-            char embed_glob[FILENAME_MAX];
-            char home_filename[FILENAME_MAX];
-            char *wish_paths[11] = {
- "(custom wish not defined)",
- "(did not find a home directory)",
- "/Applications/Utilities/Wish.app/Contents/MacOS/Wish",
- "/Applications/Utilities/Wish Shell.app/Contents/MacOS/Wish Shell",
- "/Applications/Wish.app/Contents/MacOS/Wish",
- "/Applications/Wish Shell.app/Contents/MacOS/Wish Shell",
- "/Library/Frameworks/Tk.framework/Resources/Wish.app/Contents/MacOS/Wish",
- "/Library/Frameworks/Tk.framework/Resources/Wish Shell.app/Contents/MacOS/Wish Shell",
- "/System/Library/Frameworks/Tk.framework/Resources/Wish.app/Contents/MacOS/Wish",
- "/System/Library/Frameworks/Tk.framework/Resources/Wish Shell.app/Contents/MacOS/Wish Shell",
- "/usr/bin/wish"
-            };
-            /* this glob is needed so the Wish executable can have the same
-             * filename as the Pd.app, i.e. 'Pd-0.42-3.app' should have a Wish
-             * executable called 'Pd-0.42-3.app/Contents/MacOS/Pd-0.42-3' */
-            sprintf(embed_glob, "%s/../MacOS/Pd*", libdir);
-            glob_buffer.gl_matchc = 1; /* we only need one match */
-            glob(embed_glob, GLOB_LIMIT, NULL, &glob_buffer);
-            /* If we are using a copy of Wish embedded in the Pd.app, then it
-             * will automatically load pd-gui.tcl if that embedded Wish can
-             * find ../Resources/Scripts/AppMain.tcl, then Wish doesn't want
-             * to receive the pd-gui.tcl as an argument.  Otherwise it needs
-             * to know how to find pd-gui.tcl */
-            if (glob_buffer.gl_pathc > 0)
-                sprintf(cmdbuf, "\"%s\" %d\n", glob_buffer.gl_pathv[0], portno);
-            else
-            {
-                int wish_paths_count = sizeof(wish_paths)/sizeof(*wish_paths);
-                #ifdef WISH
-                    wish_paths[0] = WISH;
-                #endif
-                sprintf(home_filename,
-                        "%s/Applications/Wish.app/Contents/MacOS/Wish",homedir);
-                wish_paths[1] = home_filename;
-                for(i=0; i<wish_paths_count; i++)
-                {
-                    if (sys_verbose)
-                        fprintf(stderr, "Trying Wish at \"%s\"\n",
-                            wish_paths[i]);
-                    if (stat(wish_paths[i], &statbuf) >= 0)
-                        break;
-                }
-                if(i>=wish_paths_count)
-                {
-                    fprintf(stderr, "sys_startgui couldn't find tcl/tk\n");
-                    sys_closesocket(sockfd);
-                    return (1);
-                }
-                sprintf(cmdbuf, "\"%s\" \"%s/%s/pd-gui.tcl\" %d\n",
-                        wish_paths[i], libdir, PDGUIDIR, portno);
-            }
-#else /* __APPLE__ */
-            /* sprintf the wish command with needed environment variables.
-            For some reason the wish script fails if HOME isn't defined so
-            if necessary we put that in here too. */
-            sprintf(cmdbuf,
-  "TCL_LIBRARY=\"%s/lib/tcl/library\" TK_LIBRARY=\"%s/lib/tk/library\"%s \
-  " WISH " \"%s/" PDGUIDIR "/pd-gui.tcl\" %d\n",
-                 libdir, libdir, (getenv("HOME") ? "" : " HOME=/tmp"),
-                    libdir, portno);
-#endif /* __APPLE__ */
-            guicmd = cmdbuf;
-        }
-        if (sys_verbose)
-            fprintf(stderr, "%s", guicmd);
-
-        childpid = fork();
-        if (childpid < 0)
-        {
-            if (errno) perror("sys_startgui");
-            else fprintf(stderr, "sys_startgui failed\n");
-            sys_closesocket(sockfd);
-            return (1);
-        }
-        else if (!childpid)                     /* we're the child */
-        {
-            sys_closesocket(sockfd);     /* child doesn't listen */
-            sys_set_priority(MODE_NRT);  /* child runs non-real-time */
-#ifndef __APPLE__
-// TODO this seems unneeded on any platform hans@eds.org
-                /* the wish process in Unix will make a wish shell and
-                    read/write standard in and out unless we close the
-                    file descriptors.  Somehow this doesn't make the MAC OSX
-                        version of Wish happy...*/
-            if (pipe(stdinpipe) < 0)
-                sys_sockerror("pipe");
-            else
-            {
-                if (stdinpipe[0] != 0)
-                {
-                    close (0);
-                    dup2(stdinpipe[0], 0);
-                    close(stdinpipe[0]);
-                }
-            }
-#endif /* NOT __APPLE__ */
-            execl("/bin/sh", "sh", "-c", guicmd, (char*)0);
-            perror("pd: exec");
-            fprintf(stderr, "Perhaps tcl and tk aren't yet installed?\n");
-            _exit(1);
-       }
-#else /* NOT _WIN32 */
-        /* fprintf(stderr, "%s\n", libdir); */
-
-        pd_snprintf(wishbuf, sizeof(wishbuf), "%s/" PDBINDIR WISH, libdir);
-        sys_bashfilename(wishbuf, wishbuf);
-
-        pd_snprintf(scriptbuf, sizeof(scriptbuf), "%s/" PDGUIDIR "/pd-gui.tcl", libdir);
-        sys_bashfilename(scriptbuf, scriptbuf);
-
-        pd_snprintf(cmdbuf, sizeof(cmdbuf), "%s \"%s\" %d", /* quote script path! */
-            WISH, scriptbuf, portno);
-
-        memset(&si, 0, sizeof(si));
-        si.cb = sizeof(si);
-            /* CHR: DETACHED_PROCESS makes sure that the GUI process cannot
-            possibly interfere with the core. */
-        if (!CreateProcessA(wishbuf, cmdbuf, NULL, NULL, FALSE,
-            DETACHED_PROCESS, NULL, NULL, &si, &pi))
-        {
-            char errbuf[MAXPDSTRING];
-            socket_strerror(GetLastError(), errbuf, sizeof(errbuf));
-            fprintf(stderr, "could not start %s: %s\n", wishbuf, errbuf);
-            return (1);
-        }
-#endif /* NOT _WIN32 */
-        if (sys_verbose)
-            fprintf(stderr, "Waiting for connection request... \n");
-        if (listen(sockfd, 5) < 0)
-        {
-            sys_sockerror("listen");
-            sys_closesocket(sockfd);
-            return (1);
-        }
-
-        INTER->i_guisock = accept(sockfd, 0, 0);
-
-        sys_closesocket(sockfd);
-
-        if (INTER->i_guisock < 0)
-        {
-            sys_sockerror("accept");
-            return (1);
-        }
-        if (sys_verbose)
-            fprintf(stderr, "... connected\n");
-        INTER->i_guihead = INTER->i_guitail = 0;
-    }
-
-    INTER->i_socketreceiver = socketreceiver_new(0, 0, 0, 0);
-    sys_addpollfn(INTER->i_guisock,
-        (t_fdpollfn)socketreceiver_read,
-            INTER->i_socketreceiver);
-
-            /* here is where we start the pinging. */
-#if PD_WATCHDOG
-    if (sys_hipriority)
-        pdgui_vmess("pdtk_watchdog", "");
-#endif
-    sys_get_audio_apis(apibuf);
-    sys_get_midi_apis(apibuf2);
-
-    sys_gui_preferences();     /* tell GUI about path and startup flags */
-
-        /* ... and about font, media APIS, etc */
-    sys_vgui("pdtk_pd_startup %d %d %d {%s} %s %s {%s} %s\n",
-             PD_MAJOR_VERSION, PD_MINOR_VERSION,
-             PD_BUGFIX_VERSION, PD_TEST_VERSION,
-             apibuf, apibuf2,
-             pdgui_strnescape(quotebuf, MAXPDSTRING, sys_font, 0),
-             sys_fontweight);
-
-    sys_init_deken();
-
-    {
-        t_audiosettings as;
-        sys_get_audio_settings(&as);
-        sys_vgui("set pd_whichapi %d\n", as.a_api);
-
-        pdgui_vmess("pdtk_pd_dsp", "s",
-            THISGUI->i_dspstate ? "ON" : "OFF");
-    }
-
-    return (0);
 }
 
 void sys_setrealtime(const char *libdir)

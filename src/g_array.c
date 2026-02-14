@@ -6,6 +6,7 @@
 #include <stdio.h>      /* for read/write to files */
 #include "m_pd.h"
 #include "g_canvas.h"
+#include "g_api.h"
 #include "g_undo.h"
 #include <math.h>
 
@@ -558,19 +559,19 @@ static void garray_arrayviewlist_fillpage(t_garray *x,
     if(page < 0)
         page = 0;
 
-    pdgui_vmess("::dialog_array::listview_setpage", "s iii",
+    pdgui_array_listview_setpage(
         x->x_realname->s_name,
         page, maxpage+1, pagesize);
 
     offset = page*pagesize;
     length = ((offset+pagesize) > size)?size-offset:pagesize;
 
-    pdgui_vmess("::dialog_array::listview_setdata", "siw",
+    pdgui_array_listview_setdata(
              x->x_realname->s_name,
              offset,
              length, data + offset);
 
-    pdgui_vmess("::dialog_array::listview_focus", "si",
+    pdgui_array_listview_focus(
              x->x_realname->s_name,
              topItem);
 }
@@ -597,8 +598,7 @@ static void garray_arrayviewlist_new(t_garray *x)
 static void garray_arrayviewlist_close(t_garray *x)
 {
     x->x_listviewing = 0;
-    pdgui_vmess("pdtk_array_listview_closeWindow", "s",
-             x->x_realname->s_name);
+    pdgui_array_listview_close(x->x_realname->s_name);
 }
 /* } jsarlo */
 
@@ -855,8 +855,7 @@ void garray_redraw(t_garray *x)
     else
     {
       if (x->x_listviewing)
-          pdgui_vmess("pdtk_array_listview_fillpage", "s",
-                 x->x_realname->s_name);
+           pdgui_array_listview_fillpage(x->x_realname->s_name);
     }
     /* } jsarlo */
 }

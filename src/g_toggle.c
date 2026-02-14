@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include "m_pd.h"
 
+#include "g_api.h"
 #include "g_all_guis.h"
 
 /* --------------- tgl     gui-toggle ------------------------- */
@@ -42,36 +43,33 @@ void toggle_draw_config(t_toggle* x, t_glist* glist)
     crossw *= zoom;
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos, ypos, xpos + x->x_gui.x_w, ypos + x->x_gui.x_h);
-    pdgui_vmess(0, "crs ri rk rk", canvas, "itemconfigure", tag,
-        "-width", zoom, "-fill", x->x_gui.x_bcol,
-        "-outline", THISGUI->i_foregroundcolor);
+    pdgui_canvas_itemconfigure_width_fill_outline(canvas, tag,
+        zoom, x->x_gui.x_bcol, THISGUI->i_foregroundcolor);
 
     sprintf(tag, "%pX1", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos + crossw + zoom, ypos + crossw + zoom,
         xpos + x->x_gui.x_w - crossw - zoom, ypos + x->x_gui.x_h - crossw - zoom);
-    pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-        "-width", crossw, "-fill", col);
+    pdgui_canvas_itemconfigure_width_fill(canvas, tag, crossw, col);
 
     sprintf(tag, "%pX2", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos + crossw + zoom, ypos + x->x_gui.x_h - crossw - zoom,
         xpos + x->x_gui.x_w - crossw - zoom, ypos + crossw + zoom);
-    pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-        "-width", crossw, "-fill", col);
+    pdgui_canvas_itemconfigure_width_fill(canvas, tag, crossw, col);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos + x->x_gui.x_ldx * zoom, ypos + x->x_gui.x_ldy * zoom);
 
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", THISGUI->i_selectcolor);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag, 3, fontatoms,
+            "-fill", THISGUI->i_selectcolor);
     else
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", x->x_gui.x_lcol);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag, 3, fontatoms,
+            "-fill", x->x_gui.x_lcol);
     iemgui_dolabel(x, &x->x_gui, x->x_gui.x_lab, 1);
 }
 void toggle_draw_new(t_toggle *x, t_glist *glist)
@@ -83,20 +81,16 @@ void toggle_draw_new(t_toggle *x, t_glist *glist)
     sprintf(tag_object, "%pOBJ", x);
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pX1", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "line",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_line_basic(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pX2", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "line",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_line_basic(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 4, tags);
+    pdgui_canvas_create_text(canvas, 0, 0, "w", 4, tags);
 
     toggle_draw_config(x, glist);
     (*x->x_gui.x_draw)(x, x->x_gui.x_glist, IEM_GUI_DRAW_MODE_IO);
@@ -112,9 +106,9 @@ void toggle_draw_select(t_toggle* x, t_glist* glist)
         col = lcol = THISGUI->i_selectcolor;
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-outline", col);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", col);
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", lcol);
+    pdgui_canvas_itemconfigure_fill(canvas, tag, lcol);
 }
 
 void toggle_draw_update(t_toggle *x, t_glist *glist)
@@ -126,9 +120,9 @@ void toggle_draw_update(t_toggle *x, t_glist *glist)
         char tag[128];
 
         sprintf(tag, "%pX1", x);
-        pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", col);
+        pdgui_canvas_itemconfigure_fill(canvas, tag, col);
         sprintf(tag, "%pX2", x);
-        pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", col);
+        pdgui_canvas_itemconfigure_fill(canvas, tag, col);
     }
 }
 

@@ -154,6 +154,7 @@ pd_SOURCES_core = \
     g_traversal.c \
     g_undo.c \
     g_vumeter.c \
+    g_api_tk.c \
     m_atom.c \
     m_binbuf.c \
     m_class.c \

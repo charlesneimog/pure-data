@@ -13,6 +13,7 @@ file format as in the dialog window for data.
 
 #include "m_pd.h"
 #include "g_canvas.h"
+#include "g_api.h"
 #include <string.h>
 #include <errno.h>
 
@@ -865,9 +866,9 @@ static void canvas_savetofile(t_canvas *x, t_symbol *filename, t_symbol *dir,
 static void canvas_menusaveas(t_canvas *x, t_float fdestroy)
 {
     t_canvas *x2 = canvas_getrootfor(x);
-    pdgui_vmess("pdtk_canvas_saveas", "^ ss i",
-        x2,
-        x2->gl_name->s_name, canvas_getdir(x2)->s_name,
+    pdgui_canvas_saveas(x2,
+        x2->gl_name->s_name,
+        canvas_getdir(x2)->s_name,
         (fdestroy != 0));
 }
 

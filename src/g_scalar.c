@@ -12,6 +12,7 @@ can contain numbers, sublists, and arrays.
 #include <string.h>
 #include "m_pd.h"
 #include "g_canvas.h"
+#include "g_api.h"
 
 /* ------------- gstubs and gpointers - safe pointing --------------- */
 
@@ -396,14 +397,12 @@ static void scalar_drawselectrect(t_scalar *x, t_glist *glist, int state)
         int x1, y1, x2, y2;
         scalar_getrect(&x->sc_gobj, glist, &x1, &y1, &x2, &y2);
         x1--; x2++; y1--; y2++;
-        pdgui_vmess(0, "crr iiiiiiiiii ri rk rs",
-                  glist_getcanvas(glist), "create", "line",
-                  x1,y1, x1,y2, x2,y2, x2,y1, x1,y1,
-                  "-width", 0,
-                  "-fill", THISGUI->i_selectcolor,
-                  "-tags", tag);
+        const int coords[] = {x1,y1, x1,y2, x2,y2, x2,y1, x1,y1};
+        pdgui_canvas_create_line_poly_tag(glist_getcanvas(glist),
+                  x1, y1, x1, y2, x2, y2, x2, y1, x1, y1,
+                  0, THISGUI->i_selectcolor, tag);
     } else {
-        pdgui_vmess(0, "crs", glist_getcanvas(glist), "delete", tag);
+        pdgui_canvas_delete(glist_getcanvas(glist), tag);
     }
 }
 
@@ -491,14 +490,12 @@ static void scalar_vis(t_gobj *z, t_glist *owner, int vis)
         {
             int x1 = glist_xtopixels(owner, basex);
             int y1 = glist_ytopixels(owner, basey);
-            pdgui_vmess(0, "crr iiii rs",
-                      glist_getcanvas(owner),
-                      "create", "rectangle",
+            pdgui_canvas_create_rectangle_tag(glist_getcanvas(owner),
                       x1-1,y1-1, x1+1,y1+1,
-                      "-tags", tag);
+                      tag);
         }
         else
-            pdgui_vmess(0, "crs", glist_getcanvas(owner), "delete", tag);
+            pdgui_canvas_delete(glist_getcanvas(owner), tag);
         return;
     }
 

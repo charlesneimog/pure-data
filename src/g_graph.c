@@ -10,6 +10,7 @@ to this file... */
 #include "m_pd.h"
 
 #include "g_canvas.h"
+#include "g_api.h"
 #include <stdio.h>
 
 /* ---------------------- forward definitions ----------------- */
@@ -699,11 +700,8 @@ void glist_redraw(t_glist *x)
             {
                 char tagbuf[128];
                 sprintf(tagbuf, "l%p", oc);
-                pdgui_vmess(0, "crs iiii",
-                          glist_getcanvas(x),
-                          "coords",
-                          tagbuf,
-                          t.tr_lx1, t.tr_ly1, t.tr_lx2, t.tr_ly2);
+                pdgui_canvas_coords4(glist_getcanvas(x),
+                    tagbuf, t.tr_lx1, t.tr_ly1, t.tr_lx2, t.tr_ly2);
             }
             canvas_drawredrect(x, 0);
             if (x->gl_goprect)
@@ -725,12 +723,8 @@ int garray_getname(t_garray *x, t_symbol **namep);
 
 static void _graph_create_line4(t_glist *x, int x1, int y1, int x2, int y2, const char**tags2)
 {
-    pdgui_vmess(0, "crr iiii ri rS",
-              glist_getcanvas(x->gl_owner),
-              "create", "line",
-              x1,y1, x2,y2,
-              "-width", glist_getzoom(x),
-              "-tags", 2, tags2);
+    pdgui_canvas_create_line_width(glist_getcanvas(x->gl_owner),
+        x1, y1, x2, y2, glist_getzoom(x), 2, (char **)tags2);
 }
 
 static void graph_create_text(
@@ -744,15 +738,9 @@ static void graph_create_text(
     SETSYMBOL(fontatoms+0, gensym(sys_font));
     SETFLOAT (fontatoms+1, fontsize);
     SETSYMBOL(fontatoms+2, gensym(sys_fontweight));
-    pdgui_vmess(0, "crr ii rs rk rr rA rS",
-              glist_getcanvas(x),
-              "create", "text",
-              posX, posY,
-              "-text", name,
-              "-fill", THISGUI->i_foregroundcolor,
-              "-anchor", anchor,
-              "-font", 3, fontatoms,
-              "-tags", numtags, tags);
+    pdgui_canvas_create_text_full(glist_getcanvas(x),
+        posX, posY, anchor, THISGUI->i_foregroundcolor,
+        name, 3, fontatoms, numtags, (char **)tags);
 }
 
 
@@ -789,16 +777,11 @@ static void graph_vis(t_gobj *gr, t_glist *parent_glist, int vis)
     if (x->gl_havewindow)
     {
         if (vis)
-            pdgui_vmess(0, "crr iiiiiiiiii ri rr rr rS",
-                glist_getcanvas(x->gl_owner), "create", "polygon",
-                x1,y1, x1,y2, x2,y2, x2,y1, x1,y1,
-                "-width", glist_getzoom(x),
-                "-fill", "#c0c0c0",
-                "-joinstyle", "miter",
-                "-tags", 2, tags2);
+            pdgui_canvas_create_polygon_rect(glist_getcanvas(x->gl_owner),
+                x1, y1, x2, y2,
+                glist_getzoom(x), "#c0c0c0", "miter", 2, (char **)tags2);
         else
-            pdgui_vmess(0, "crs",
-                glist_getcanvas(x->gl_owner), "delete", tag);
+            pdgui_canvas_delete(glist_getcanvas(x->gl_owner), tag);
         return;
     }
         /* otherwise draw (or erase) us as a graph inside another glist. */
@@ -816,14 +799,10 @@ static void graph_vis(t_gobj *gr, t_glist *parent_glist, int vis)
         const char *tags3[] = {tag, "label", "graph" };
 
             /* draw a rectangle around the graph */
-        pdgui_vmess(0, "crr iiiiiiiiii ri rr rk rS",
-                  glist_getcanvas(x->gl_owner),
-                  "create", "line",
-                  x1,y1, x1,y2, x2,y2, x2,y1, x1,y1,
-                  "-width", glist_getzoom(x),
-                  "-capstyle", "projecting",
-                  "-fill", THISGUI->i_foregroundcolor,
-                  "-tags", 2, tags2);
+        pdgui_canvas_create_line_poly(glist_getcanvas(x->gl_owner),
+            x1,y1, x1,y2, x2,y2, x2,y1, x1,y1,
+            glist_getzoom(x), "projecting", THISGUI->i_foregroundcolor,
+            2, (char **)tags2);
             /* if there's just one "garray" in the graph, write its name
                 along the top */
         for (i = (y1 < y2 ? y1 : y2)-1, g = x->gl_list; g; g = g->g_next)
@@ -915,7 +894,7 @@ static void graph_vis(t_gobj *gr, t_glist *parent_glist, int vis)
     }
     else
     {
-        pdgui_vmess(0, "crs", glist_getcanvas(x->gl_owner), "delete", tag);
+        pdgui_canvas_delete(glist_getcanvas(x->gl_owner), tag);
         for (g = x->gl_list; g; g = g->g_next)
             gobj_vis(g, x, 0);
     }
@@ -1008,9 +987,8 @@ static void graph_displace(t_gobj *z, t_glist *glist, int dx, int dy)
             canvas_fixlinesfor(glist, &x->gl_obj);
             char tag[80];
             sprintf(tag, "graph%lx", (t_int)z);
-            pdgui_vmess(0, "crs rk",
-                glist_getcanvas(glist), "itemconfigure", tag,
-                "-fill", THISGUI->i_selectcolor);
+            pdgui_canvas_itemconfigure_fill(glist_getcanvas(glist), tag,
+                THISGUI->i_selectcolor);
         }
     }
 }
@@ -1028,15 +1006,11 @@ static void graph_select(t_gobj *z, t_glist *glist, int state)
             rtext_select(y, state);
 
         sprintf(tag, "%sR",  rtext_gettag(y));
-        pdgui_vmess(0, "crs rk",
-                  glist, "itemconfigure", tag,
-                  "-fill", (state? THISGUI->i_selectcolor :
-                      THISGUI->i_foregroundcolor));
+        pdgui_canvas_itemconfigure_fill(glist_getcanvas(glist), tag,
+            (state ? THISGUI->i_selectcolor : THISGUI->i_foregroundcolor));
         sprintf(tag, "graph%lx", (t_int)z);
-        pdgui_vmess(0, "crs rk",
-                  glist_getcanvas(glist), "itemconfigure", tag,
-                  "-fill", (state? THISGUI->i_selectcolor :
-                      THISGUI->i_foregroundcolor));
+        pdgui_canvas_itemconfigure_fill(glist_getcanvas(glist), tag,
+            (state ? THISGUI->i_selectcolor : THISGUI->i_foregroundcolor));
     }
 }
 

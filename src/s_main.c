@@ -6,6 +6,7 @@
 #include "m_imp.h"
 #include "s_stuff.h"
 #include "s_net.h"
+#include "g_api.h"
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <limits.h>
@@ -1592,7 +1593,7 @@ void glob_start_preference_dialog(t_pd *dummy, t_symbol*s)
     sys_gui_preferences();
     sys_gui_audiopreferences();
     sys_gui_midipreferences();
-    pdgui_vmess("::dialog_preferences::create", "");
+    pdgui_dialog_preferences_create();
 }
 
 

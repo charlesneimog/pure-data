@@ -7,6 +7,7 @@
 #include "m_pd.h"
 #include "s_stuff.h"
 #include "m_imp.h"
+#include "g_api.h"
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #include <sys/time.h>
@@ -613,7 +614,7 @@ void sys_open_midi(int nmidiindev, int *midiindev,
     sys_save_midi_params(nmidiindev, midiindev,
         nmidioutdev, midioutdev);
 
-    pdgui_vmess("set", "ri", "pd_whichmidiapi", sys_midiapi);
+    pdgui_update_midi_api(sys_midiapi);
 
 }
 
@@ -735,10 +736,9 @@ void sys_gui_midipreferences(void) {
     for (i=0; i<noutdev; i++)
         midioutdevf[i] = (t_float)midioutdev[i] + 1;
 
-    pdgui_vmess("::dialog_midi::set_configuration", "i SF SF",
-                sys_midiapi,
-                nindevs+1, indevs, nindev, midiindevf,
-                noutdevs+1, outdevs, noutdev, midioutdevf);
+    pdgui_dialog_midi_set_configuration(sys_midiapi,
+                nindevs+1, (const char **)indevs, nindev, midiindevf,
+                noutdevs+1, (const char **)outdevs, noutdev, midioutdevf);
 }
 
     /* start an midi settings dialog window */

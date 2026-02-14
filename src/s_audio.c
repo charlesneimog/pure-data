@@ -11,6 +11,7 @@
 
 #include "m_pd.h"
 #include "s_stuff.h"
+#include "g_api.h"
 #include <stdio.h>
 #ifdef _WIN32
 #include <time.h>
@@ -277,7 +278,7 @@ void sys_set_audio_settings(t_audiosettings *a)
     initted = 1;
 
     sys_log_error(ERR_NOTHING);
-    pdgui_vmess("set", "ri", "pd_whichapi", audio_nextsettings.a_api);
+    pdgui_update_audio_api(audio_nextsettings.a_api);
 }
 
     /* close the audio device. Must not be called from a Pd message!
@@ -334,7 +335,7 @@ void sys_do_close_audio(void)
     sys_audioapiopened = API_NONE;
     sched_set_using_audio(SCHED_AUDIO_NONE);
 
-    pdgui_vmess("set", "ri", "pd_whichapi", 0);
+    pdgui_update_audio_api(0);
 }
 
 void sys_init_audio(void)
@@ -463,7 +464,7 @@ void sys_do_reopen_audio(void)
         sched_set_using_audio(
             (as.a_callback ? SCHED_AUDIO_CALLBACK : SCHED_AUDIO_POLL));
     }
-    pdgui_vmess("set", "ri", "pd_whichapi", sys_audioapiopened);
+    pdgui_update_audio_api(sys_audioapiopened);
 }
 
     /* called by the scheduler if the audio system appears to be stuck. */
@@ -718,7 +719,7 @@ void sys_gui_audiopreferences(void) {
     sprintf(blocksize, "%s%d", audio_isfixedblocksize(as.a_api)?"!":"", as.a_blocksize);
 
         /* and send it over to the GUI */
-    pdgui_vmess("::dialog_audio::set_configuration", "SFF SFF ssi si",
+    pdgui_dialog_audio_set_configuration(
         num_devicesI, devicesI, num_usedevsI, usedevsI, num_devchansI, devchansI,
         num_devicesO, devicesO, num_usedevsO, usedevsO, num_devchansO, devchansO,
         srate, blocksize, as.a_advance,
@@ -807,7 +808,7 @@ void glob_rescanaudio(t_pd *dummy)
 #endif
     sys_gui_audiopreferences();
         /* refresh audio dialog (if it's open) */
-    pdgui_vmess("::dialog_audio::refresh_ui", "");
+    pdgui_dialog_audio_refresh_ui();
 }
 
 void sys_listdevs(void)

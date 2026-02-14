@@ -8,6 +8,7 @@
 #include "s_stuff.h"
 #include "g_canvas.h"
 #include "g_undo.h"
+#include "g_api.h"
 #include "s_utf8.h" /*-- moo --*/
 #include <string.h>
 #include "m_private_utils.h"
@@ -56,6 +57,7 @@ static void canvas_clearline(t_canvas *x);
 static t_glist *glist_finddirty(t_glist *x);
 static void canvas_zoom(t_canvas *x, t_floatarg zoom);
 static void canvas_displaceselection(t_canvas *x, int dx, int dy);
+static void glist_checkanddeselectall(t_glist *x, t_gobj *y);
 void canvas_setgraph(t_glist *x, int flag, int nogoprect);
 
 /* ------------------------ managing the selection ----------------- */
@@ -65,9 +67,7 @@ static void _editor_selectlinecolor(t_glist *x, unsigned int color)
 {
     char tag[128];
     sprintf(tag, "l%p", x->gl_editor->e_selectline_tag);
-    pdgui_vmess(0, "crs rk",
-        x, "itemconfigure", tag,
-        "-fill", color);
+    pdgui_canvas_itemconfigure_color(x, tag, "-fill", color);
 
 }
 void glist_selectline(t_glist *x, t_outconnect *oc, int index1,
@@ -122,8 +122,7 @@ void glist_select(t_glist *x, t_gobj *y)
     }
 }
 
-    /* recursively deselect everything in a gobj "g", if it happens to be
-       a glist, in preparation for deselecting g itself in glist_dselect() */
+    /* recursively deselect contents of nested glists before deselecting g */
 static void glist_checkanddeselectall(t_glist *gl, t_gobj *g)
 {
     t_glist *gl2;
@@ -136,7 +135,6 @@ static void glist_checkanddeselectall(t_glist *gl, t_gobj *g)
     glist_noselect(gl2);
 }
 
-    /* call this for selected objects only */
 void glist_deselect(t_glist *x, t_gobj *y)
 {
     int fixdsp = 0;
@@ -207,33 +205,8 @@ void glist_noselect(t_glist *x)
     {
         while (x->gl_editor->e_selection)
             glist_deselect(x, x->gl_editor->e_selection->sel_what);
-        if (x->gl_editor->e_selectedline)
-            glist_deselectline(x);
-    }
-}
-
-void glist_selectall(t_glist *x)
-{
-    if (x->gl_editor)
-    {
-        glist_noselect(x);
-        if (x->gl_list)
-        {
-            t_selection *sel = (t_selection *)getbytes(sizeof(*sel));
-            t_gobj *y = x->gl_list;
-            x->gl_editor->e_selection = sel;
-            sel->sel_what = y;
-            gobj_select(y, x, 1);
-            while ((y = y->g_next))
-            {
-                t_selection *sel2 = (t_selection *)getbytes(sizeof(*sel2));
-                sel->sel_next = sel2;
-                sel = sel2;
-                sel->sel_what = y;
-                gobj_select(y, x, 1);
-            }
-            sel->sel_next = 0;
-        }
+        pdgui_canvas_delete(x, "x");
+        glist_deselectline(x);
     }
 }
 
@@ -331,8 +304,7 @@ static int canvas_undo_confirmdiscard(t_gobj *g)
         SETSYMBOL(backmsg+0, gensym("dirty"));
         SETFLOAT (backmsg+1, 0);
         vmess(&gl2->gl_pd, gensym("menu-open"), "");
-        pdgui_vmess("pdtk_check", "^ Sms",
-            c,
+        pdgui_check_canvas(c,
             2, msg,
             gensym(buf), 2, backmsg,
             "no");
@@ -365,9 +337,9 @@ void canvas_setundo(t_canvas *x, t_undofn undofn, void *buf,
     THISED->canvas_undo_name = name;
     if (x && glist_isvisible(x) && glist_istoplevel(x))
             /* enable undo in menu */
-        pdgui_vmess("pdtk_undomenu", "^ss", x, name, "no");
+        pdgui_undomenu(x, name, "no");
     else if (hadone)
-        pdgui_vmess("pdtk_undomenu", "rss", "nobody", "no", "no");
+        pdgui_undomenu(0, "no", "no");
 }
 
     /* clear undo if it happens to be for the canvas x.
@@ -468,7 +440,7 @@ void canvas_disconnect(t_canvas *x,
             {
                 char tag[128];
                 sprintf(tag, "l%p", oc);
-                pdgui_vmess(0, "crs", x, "delete", tag);
+                pdgui_canvas_delete(x, tag);
             }
             obj_disconnect(t.tr_ob, t.tr_outno, t.tr_ob2, t.tr_inno);
             break;
@@ -1111,7 +1083,7 @@ static void canvas_doarrange(t_canvas *x, t_float which, t_gobj *oldy,
 
 #if 0
             /* and finally redraw */
-        pdgui_vmess("gui_raise", "or", x, "selected");
+    pdgui_gui_raise(x, "selected");
 #endif
         break;
 
@@ -1132,7 +1104,7 @@ static void canvas_doarrange(t_canvas *x, t_float which, t_gobj *oldy,
 
 #if 0
             /* and finally redraw */
-        pdgui_vmess("gui_lower", "or", x, "selected");
+    pdgui_gui_lower(x, "selected");
 #endif
         break;
     default:
@@ -1757,7 +1729,7 @@ void canvas_setcursor(t_canvas *x, unsigned int cursornum)
     if (THISED->canvas_cursorcanvaswas != x ||
         THISED->canvas_cursorwas != cursornum)
     {
-        pdgui_vmess(0, "^r rr", x, "configure", "-cursor", cursorlist[cursornum]);
+        pdgui_canvas_configure_cursor(x, cursorlist[cursornum]);
         THISED->canvas_cursorcanvaswas = x;
         THISED->canvas_cursorwas = cursornum;
     }
@@ -1884,7 +1856,7 @@ void canvas_vis(t_canvas *x, t_floatarg f)
              * so its ok to run it on a canvas that already has a gl_editor. */
         if (x->gl_editor && x->gl_havewindow)
         {           /* just put us in front */
-            pdgui_vmess("pdtk_canvas_raise", "^", x);
+            pdgui_canvas_raise_window(x);
         }
             /* ouch - if there's no gui yet, because we're still waiting for
             font metrics, just set the flag and we'll clean up the mess later
@@ -1917,12 +1889,12 @@ void canvas_vis(t_canvas *x, t_floatarg f)
                 case we're talking to an older GUI version (so that
                 pureVST can work with Pd 0.55 as its GUI) */
             if (THISGUI->i_backgroundcolor != 0xFFFFFF)
-                pdgui_vmess("pdtk_canvas_new", "^ ii si kk", x,
+                pdgui_canvas_new_color(x,
                     (int)(x->gl_screenx2 - x->gl_screenx1),
                     (int)(x->gl_screeny2 - x->gl_screeny1),
                     winpos, x->gl_edit,
                     THISGUI->i_backgroundcolor, THISGUI->i_foregroundcolor);
-            else pdgui_vmess("pdtk_canvas_new", "^ ii si", x,
+            else pdgui_canvas_new(x,
                     (int)(x->gl_screenx2 - x->gl_screenx1),
                 (int)(x->gl_screeny2 - x->gl_screeny1), winpos, x->gl_edit);
 
@@ -1938,14 +1910,13 @@ void canvas_vis(t_canvas *x, t_floatarg f)
                 parents[numparents] = c;
                 numparents++;
             }
-            pdgui_vmess("pdtk_canvas_setparents", "^C", x, numparents,
-                parents);
+            pdgui_canvas_setparents(x, numparents, parents);
             freebytes(parents, numparents * sizeof(t_canvas));
 
             x->gl_havewindow = 1;
             canvas_reflecttitle(x);
             canvas_updatewindowlist();
-            pdgui_vmess("pdtk_undomenu", "^ ss", x, udo?(udo->name):"no",
+            pdgui_undomenu(x, udo?(udo->name):"no",
                 (udo && udo->next)?(udo->next->name):"no");
         }
     }
@@ -1968,7 +1939,7 @@ void canvas_vis(t_canvas *x, t_floatarg f)
         if (glist_isvisible(x))
             canvas_map(x, 0);
         canvas_destroy_editor(x);
-        pdgui_vmess("destroy", "^", x);
+        pdgui_canvas_destroy(x);
         for (i = 1, x2 = x; x2; x2 = x2->gl_next, i++)
             ;
             /* if we're a graph on our parent, and if the parent exists
@@ -2061,7 +2032,7 @@ void canvas_properties(t_gobj*z, t_glist*unused)
         textbuf = (char *)resizebytes(textbuf, textsize, textsize+1);
         textbuf[textsize] = 0;
     }
-    pdgui_vmess("::dialog_canvas::set_text", "s", (textbuf ? textbuf : ""));
+    pdgui_dialog_canvas_set_text(textbuf ? textbuf : "");
     if(isgraph) {
         x1=x->gl_x1;
         y1=x->gl_y1;
@@ -2322,8 +2293,7 @@ static void canvas_rightclick(t_canvas *x, int xpos, int ypos, int mod)
     t_gobj *y = canvas_findhitbox(x, xpos, ypos, &x1, &y1, &x2, &y2);
     int canprop = (!y || class_getpropertiesfn(pd_class(&y->g_pd)));
     int canopen = (y && zgetfn(&y->g_pd, gensym("menu-open")));
-    pdgui_vmess("pdtk_canvas_popup", "^ ii ii",
-        x,  xpos, ypos,  canprop, canopen);
+    pdgui_canvas_popup(x, xpos, ypos, canprop, canopen);
 }
 
     /* mouse click or, if !doit, mouse motion (in which case we still search
@@ -2542,15 +2512,16 @@ static void canvas_doclick(t_canvas *x, int xpix, int ypix, int mod, int doit)
                         x->gl_editor->e_onmotion = MA_CONNECT;
                         x->gl_editor->e_xwas = xout;
                         x->gl_editor->e_ywas = y2;
-                        pdgui_vmess("::pdtk_canvas::cords_to_foreground",
-                            "ci", x, 0);
-                        pdgui_vmess(0, "crr iiii ri rk rs",
-                            x, "create", "line",
-                            x->gl_editor->e_xwas,x->gl_editor->e_ywas,
-                            xpix, ypix,
-                            "-width", (issignal ? 2 : 1) * x->gl_zoom,
-                            "-fill", THISGUI->i_foregroundcolor,
-                            "-tags", "x");
+                        pdgui_canvas_cords_to_foreground(x, 0);
+                        {
+                            char *tags[] = {"x"};
+                            pdgui_canvas_create_line(x,
+                                x->gl_editor->e_xwas, x->gl_editor->e_ywas,
+                                xpix, ypix,
+                                (issignal ? 2 : 1) * x->gl_zoom,
+                                THISGUI->i_foregroundcolor,
+                                1, tags);
+                        }
                     }
                     else canvas_setcursor(x, CURSOR_EDITMODE_CONNECT);
                 }
@@ -2695,11 +2666,13 @@ static void canvas_doclick(t_canvas *x, int xpix, int ypix, int mod, int doit)
     {
         if (!shiftmod)
             glist_noselect(x);
-        pdgui_vmess(0, "crr iiii rk rs",
-            x, "create", "rectangle",
-            xpix,ypix, xpix,ypix,
-            "-outline", THISGUI->i_selectcolor,
-            "-tags", "x");
+        {
+            char *tags[] = {"x"};
+            pdgui_canvas_create_rectangle_tag(x,
+                xpix, ypix, xpix, ypix, "x");
+            pdgui_canvas_itemconfigure_color(x, "x", "-outline",
+                THISGUI->i_selectcolor);
+        }
         x->gl_editor->e_xwas = xpix;
         x->gl_editor->e_ywas = ypix;
         x->gl_editor->e_onmotion = MA_REGION;
@@ -2774,12 +2747,11 @@ static int tryconnect(t_canvas*x, t_object *src, int nout,
                              ((x22-x21-iow) * nin)/(ninlets-1) : 0)
                 + iom;
             ly2 = y21;
-            pdgui_vmess(0, "crr iiii ri rk rS",
-                glist_getcanvas(x), "create", "line",
-                lx1,ly1, lx2,ly2,
-                "-width", (obj_issignaloutlet(src, nout) ? 2 : 1) * x->gl_zoom,
-                "-fill", THISGUI->i_foregroundcolor,
-                "-tags", 2, tags);
+            pdgui_canvas_create_line(glist_getcanvas(x),
+                lx1, ly1, lx2, ly2,
+                (obj_issignaloutlet(src, nout) ? 2 : 1) * x->gl_zoom,
+                THISGUI->i_foregroundcolor,
+                2, tags);
             canvas_undo_add(x, UNDO_CONNECT, "connect",
                 canvas_undo_set_connect(x,
                     canvas_getindex(x, &src->ob_g), nout,
@@ -2803,13 +2775,12 @@ static void canvas_doconnect(t_canvas *x, int xpos, int ypos, int mod, int doit)
     post("canvas_doconnect(%p, %d, %d, %d, %d)", x, xpos, ypos, mod, doit);
 #endif
     if (doit) {
-        pdgui_vmess("::pdtk_canvas::cords_to_foreground", "ci", x, 1);
-        pdgui_vmess(0, "crs", x, "delete", "x");
+        pdgui_canvas_cords_to_foreground(x, 1);
+        pdgui_canvas_delete(x, "x");
     }
     else
-        pdgui_vmess(0, "crs iiii",
-            x, "coords", "x",
-            x->gl_editor->e_xwas,x->gl_editor->e_ywas, xpos,ypos);
+        pdgui_canvas_coords4(x, "x",
+            x->gl_editor->e_xwas, x->gl_editor->e_ywas, xpos, ypos);
 
     if ((y1 = canvas_findhitbox(x, xwas, ywas, &x11, &y11, &x12, &y12))
         && (y2 = canvas_findhitbox(x, xpos, ypos, &x21, &y21, &x22, &y22)))
@@ -3049,13 +3020,12 @@ static void canvas_doregion(t_canvas *x, int xpos, int ypos, int doit)
             loy = x->gl_editor->e_ywas, hiy = ypos;
         else hiy = x->gl_editor->e_ywas, loy = ypos;
         canvas_selectinrect(x, lox, loy, hix, hiy);
-        pdgui_vmess(0, "crs", x, "delete", "x");
+        pdgui_canvas_delete(x, "x");
         x->gl_editor->e_onmotion = MA_NONE;
     }
     else
-        pdgui_vmess(0, "crs iiii",
-            x, "coords", "x",
-            x->gl_editor->e_xwas,x->gl_editor->e_ywas, xpos,ypos);
+        pdgui_canvas_coords4(x, "x",
+            x->gl_editor->e_xwas, x->gl_editor->e_ywas, xpos, ypos);
 }
 
 void canvas_mouseup(t_canvas *x,
@@ -3120,7 +3090,7 @@ static void canvas_displaceselection(t_canvas *x, int dx, int dy)
     }
     if (resortin) canvas_resortinlets(x);
     if (resortout) canvas_resortoutlets(x);
-    pdgui_vmess("pdtk_canvas_getscroll", "c", x);
+    pdgui_canvas_getscroll(x);
     if (x->gl_editor->e_selection)
         canvas_dirty(x, 1);
 }
@@ -3450,9 +3420,7 @@ extern int sys_perf;
 void canvas_print(t_canvas *x, t_symbol *s)
 {
     const char*filename = (*s->s_name)?(s->s_name):"x.ps";
-    pdgui_vmess(0, "cr rs",
-        x, "postscript",
-        "-file", filename);
+    pdgui_canvas_postscript_file(x, filename);
 }
 
     /* find the innermost dirty sub-glist, if any, of this one
@@ -3489,14 +3457,12 @@ void glob_verifyquit(void *dummy, t_floatarg f)
             SETFLOAT (backmsg+1, 3);
 
             canvas_vis(g2, 1);
-            pdgui_vmess("pdtk_canvas_menuclose", "^m",
-                        canvas_getrootfor(g2),
+            pdgui_canvas_menuclose(canvas_getrootfor(g2),
                         gensym(buf), 2, backmsg);
             return;
         }
     if (f == 0 && sys_perf)
-        pdgui_vmess("pdtk_check", "r Sss",
-            ".pdwindow",
+        pdgui_check(".pdwindow",
             1, &msg,
             "pd quit", "yes");
     else glob_exit(0, 0);
@@ -3528,8 +3494,7 @@ void canvas_menuclose(t_canvas *x, t_floatarg fforce)
             SETFLOAT(backmsg+1, 2);
 
             vmess(&g->gl_pd, gensym("menu-open"), "");
-            pdgui_vmess("pdtk_canvas_menuclose", "^m",
-                canvas_getrootfor(g), gensym(buf), 2, backmsg);
+            pdgui_canvas_menuclose(canvas_getrootfor(g), gensym(buf), 2, backmsg);
             return;
         }
         else if (sys_perf)
@@ -3538,8 +3503,7 @@ void canvas_menuclose(t_canvas *x, t_floatarg fforce)
             sprintf(buf, ".x%lx", x);
             SETFLOAT(backmsg+1, 1);
 
-            pdgui_vmess("pdtk_check", "^ Sms",
-                canvas_getrootfor(x),
+            pdgui_check_canvas(canvas_getrootfor(x),
                 1, &msg,
                 gensym(buf), 2, backmsg,
                 "yes");
@@ -3560,8 +3524,7 @@ void canvas_menuclose(t_canvas *x, t_floatarg fforce)
             SETFLOAT(backmsg+1, 2);
 
             vmess(&g->gl_pd, gensym("menu-open"), "");
-            pdgui_vmess("pdtk_canvas_menuclose", "^m",
-                        canvas_getrootfor(g), gensym(buf), 2, backmsg);
+            pdgui_canvas_menuclose(canvas_getrootfor(g), gensym(buf), 2, backmsg);
             return;
         }
         else pd_free(&x->gl_pd);
@@ -3717,9 +3680,7 @@ static void canvas_find(t_canvas *x, t_symbol *s, t_floatarg wholeword)
     found = canvas_dofind(x, &myindex);
     if (found)
         THISED->canvas_find_index = 1;
-    pdgui_vmess("pdtk_showfindresult", "^ iii",
-        x,
-        found, THISED->canvas_find_index, myindex);
+    pdgui_canvas_showfindresult(x, found, THISED->canvas_find_index, myindex);
 }
 
 static void canvas_find_again(t_canvas *x)
@@ -3728,9 +3689,8 @@ static void canvas_find_again(t_canvas *x)
     if (!THISED->canvas_findbuf || !canvas_whichfind)
         return;
     found = canvas_dofind(canvas_whichfind, &myindex);
-    pdgui_vmess("pdtk_showfindresult", "^ iii",
-        x,
-       found, ++THISED->canvas_find_index, myindex);
+    pdgui_canvas_showfindresult(x, found,
+        ++THISED->canvas_find_index, myindex);
     if (!found)
         THISED->canvas_find_index = 0;
 }
@@ -3896,8 +3856,8 @@ static void canvas_copy(t_canvas *x)
         char *buf;
         int bufsize;
         rtext_getseltext(glist_textedfor(x), &buf, &bufsize);
-        pdgui_vmess("clipboard", "r", "clear");
-        pdgui_vmess("clipboard", "rp",  "append", bufsize, buf);
+        pdgui_clipboard_clear();
+        pdgui_clipboard_append(bufsize, buf);
     }
 }
 
@@ -3993,7 +3953,7 @@ static void canvas_cut(t_canvas *x)
         canvas_undo_add(x, UNDO_CUT, "cut", canvas_undo_set_cut(x, UCUT_CUT));
         canvas_copy(x);
         canvas_doclear(x);
-        pdgui_vmess("pdtk_canvas_getscroll", "c", x);
+        pdgui_canvas_getscroll(x);
     }
 }
 
@@ -4135,7 +4095,7 @@ static void canvas_dopaste(t_canvas *x, t_binbuf *b)
     canvas_resume_dsp(dspstate);
     canvas_dirty(x, 1);
     if (x->gl_mapped)
-        pdgui_vmess("pdtk_canvas_getscroll", "c", x);
+        pdgui_canvas_getscroll(x);
     if (!sys_noloadbang)
         glist_donewloadbangs(x);
     asym->s_thing = bounda;
@@ -4272,7 +4232,7 @@ static void canvas_paste(t_canvas *x)
     if (glist_textedfor(x))
     {
             /* simulate keystrokes as if the copy buffer were typed in. */
-        pdgui_vmess("pdtk_pastetext", "^", x);
+        pdgui_pastetext(x);
     }
     else
     {
@@ -4441,7 +4401,7 @@ static void canvas_cycleselect(t_canvas*x, t_float foffset)
             closest = ((xpos-snkX1) * (nios-1) + width/2)/width;
             closest = ((closest + offset) % nios + nios) % nios;
             hotspot = snkX1 + (width - IOWIDTH) * closest / (nios-1.0) + IOWIDTH*0.5;
-            pdgui_vmess("::pdtk_canvas::setmouse", "cii",  glist_getcanvas(x), hotspot, ypos);
+            pdgui_canvas_setmouse(glist_getcanvas(x), hotspot, ypos);
         } else {
                 /* cycle outlets */
             int width = srcX2 - srcX1, hotspot, closest;
@@ -4605,12 +4565,11 @@ void canvas_connect(t_canvas *x, t_floatarg fwhoout, t_floatarg foutno,
         char tag[128];
         char*tags[] = {tag, "cord"};
         sprintf(tag, "l%p", oc);
-        pdgui_vmess(0, "crr iiii ri rk rS",
-            glist_getcanvas(x), "create", "line",
+        pdgui_canvas_create_line(glist_getcanvas(x),
             0, 0, 0, 0,
-            "-width", (obj_issignaloutlet(objsrc, outno) ? 2 : 1) * x->gl_zoom,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-tags", 2, tags);
+            (obj_issignaloutlet(objsrc, outno) ? 2 : 1) * x->gl_zoom,
+            THISGUI->i_foregroundcolor,
+            2, tags);
         canvas_fixlinesfor(x, objsrc);
     }
     return;
@@ -4994,7 +4953,7 @@ static void canvas_texteditor(t_canvas *x)
     if ((foo = glist_textedfor(x)))
         rtext_gettext(foo, &buf, &bufsize);
     else buf = "", bufsize = 0;
-    pdgui_vmess("pdtk_pd_texteditor", "p", bufsize, buf);
+    pdgui_pd_texteditor(bufsize, buf);
 }
 
 void glob_key(void *dummy, t_symbol *s, int ac, t_atom *av)
@@ -5028,14 +4987,12 @@ void canvas_editmode(t_canvas *x, t_floatarg state)
         if (glist_isvisible(x) && glist_istoplevel(x))
         {
             canvas_setcursor(x, CURSOR_RUNMODE_NOTHING);
-            pdgui_vmess(0, "crs",
-                glist_getcanvas(x), "delete", "commentbar");
+            pdgui_canvas_delete(glist_getcanvas(x), "commentbar");
         }
     }
     if (glist_isvisible(x) && x->gl_havewindow)
     {
-        pdgui_vmess("pdtk_canvas_editmode", "^i",
-            glist_getcanvas(x), x->gl_edit);
+        pdgui_canvas_editmode(glist_getcanvas(x), x->gl_edit);
         canvas_reflecttitle(x);
     }
 }

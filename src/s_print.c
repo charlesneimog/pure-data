@@ -10,6 +10,7 @@
 #include <errno.h>
 #include "s_stuff.h"
 #include "m_private_utils.h"
+#include "g_api.h"
 
 #ifdef _WIN32
 #ifndef PD_FWPRINTF_NARROW_FORMATTER
@@ -124,7 +125,7 @@ static void dopost(const char *s)
     }
     else
     {
-        pdgui_vmess("::pdwindow::post", "s", s);
+        pdgui_pdwindow_post(s);
     }
 }
 
@@ -149,8 +150,7 @@ static void doerror(const void *object, const char *s)
 #endif
     }
     else
-        pdgui_vmess("::pdwindow::logpost", "ois",
-                  object, PD_ERROR, s);
+        pdgui_pdwindow_logpost((void *)object, PD_ERROR, s);
 }
 
 static void dologpost(const void *object, const int level, const char *s)
@@ -177,8 +177,7 @@ static void dologpost(const void *object, const int level, const char *s)
 #endif
     }
     else
-        pdgui_vmess("::pdwindow::logpost", "ois",
-                  object, level, s);
+        pdgui_pdwindow_logpost((void *)object, level, s);
 }
 
 void logpost(const void *object, int level, const char *fmt, ...)

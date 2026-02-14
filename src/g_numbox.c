@@ -10,6 +10,7 @@
 #include "m_pd.h"
 
 #include "g_all_guis.h"
+#include "g_api.h"
 #include <math.h>
 
 #define MINDIGITS 1
@@ -137,44 +138,45 @@ static void my_numbox_draw_config(t_my_numbox* x, t_glist* glist)
     my_numbox_ftoa(x);
 
     sprintf(tag, "%pBASE1", x);
-    pdgui_vmess(0, "crs  ii ii ii ii ii ii", canvas, "coords", tag,
-        xpos,              ypos,
-        xpos + w - corner, ypos,
-        xpos + w,          ypos + corner,
-        xpos + w,          ypos + x->x_gui.x_h,
-        xpos,              ypos + x->x_gui.x_h,
-        xpos,              ypos);
-    pdgui_vmess(0, "crs  ri rk rk", canvas, "itemconfigure", tag,
-        "-width", zoom,
-        "-outline", THISGUI->i_foregroundcolor,
-        "-fill", x->x_gui.x_bcol);
+    {
+        int coords[] = {
+            xpos,              ypos,
+            xpos + w - corner, ypos,
+            xpos + w,          ypos + corner,
+            xpos + w,          ypos + x->x_gui.x_h,
+            xpos,              ypos + x->x_gui.x_h,
+            xpos,              ypos
+        };
+        pdgui_canvas_coords_intlist(canvas, tag, 12, coords);
+    }
+    pdgui_canvas_itemconfigure_width_fill_outline(canvas, tag,
+        zoom, x->x_gui.x_bcol, THISGUI->i_foregroundcolor);
 
 
     sprintf(tag, "%pBASE2", x);
-    pdgui_vmess(0, "crs  ii ii ii", canvas, "coords", tag,
-        xpos + zoom, ypos + zoom,
-        xpos + half, ypos + half,
-        xpos + zoom, ypos + x->x_gui.x_h - zoom);
-    pdgui_vmess(0, "crs  ri rk", canvas, "itemconfigure", tag,
-        "-width", zoom,
-        "-fill", x->x_gui.x_fcol);
+    {
+        int coords[] = {
+            xpos + zoom, ypos + zoom,
+            xpos + half, ypos + half,
+            xpos + zoom, ypos + x->x_gui.x_h - zoom
+        };
+        pdgui_canvas_coords_intlist(canvas, tag, 6, coords);
+    }
+    pdgui_canvas_itemconfigure_width_fill(canvas, tag, zoom, x->x_gui.x_fcol);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs  ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos + x->x_gui.x_ldx * zoom,
         ypos + x->x_gui.x_ldy * zoom);
-    pdgui_vmess(0, "crs  rA rk", canvas, "itemconfigure", tag,
-        "-font", 3, fontatoms,
-        "-fill", lcol);
+    pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+        3, fontatoms, "-fill", lcol);
     iemgui_dolabel(x, &x->x_gui, x->x_gui.x_lab, 1);
 
     sprintf(tag, "%pNUMBER", x);
-    pdgui_vmess(0, "crs  ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos + half + 2*zoom, ypos + half + d);
-    pdgui_vmess(0, "crs  rs rA rk", canvas, "itemconfigure", tag,
-        "-text", x->x_buf,
-        "-font", 3, fontatoms,
-        "-fill", fcol);
+    pdgui_canvas_itemconfigure_text_font_color(canvas, tag,
+        x->x_buf, 3, fontatoms, fcol);
 
     x->x_buf[0] = 0;
 }
@@ -187,20 +189,16 @@ static void my_numbox_draw_new(t_my_numbox *x, t_glist *glist)
     sprintf(tag_object, "%pOBJ", x);
 
     sprintf(tag, "%pBASE1", x);
-    pdgui_vmess(0, "crr ii rS", canvas, "create", "polygon",
-        0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_polygon_tags(canvas, 0, 0, 2, tags);
 
     sprintf(tag, "%pBASE2", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "line",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_line_basic(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 4, tags);
+    pdgui_canvas_create_text(canvas, 0, 0, "w", 4, tags);
 
     sprintf(tag, "%pNUMBER", x);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 2, tags);
+    pdgui_canvas_create_text(canvas, 0, 0, "w", 2, tags);
 
     my_numbox_draw_config(x, glist);
     (*x->x_gui.x_draw)(x, x->x_gui.x_glist, IEM_GUI_DRAW_MODE_IO);
@@ -225,13 +223,13 @@ static void my_numbox_draw_select(t_my_numbox *x, t_glist *glist)
     }
 
     sprintf(tag, "%pBASE1", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-outline", bcol);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", bcol);
     sprintf(tag, "%pBASE2", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", fcol);
+    pdgui_canvas_itemconfigure_fill(canvas, tag, fcol);
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", lcol);
+    pdgui_canvas_itemconfigure_fill(canvas, tag, lcol);
     sprintf(tag, "%pNUMBER", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", fcol);
+    pdgui_canvas_itemconfigure_fill(canvas, tag, fcol);
 }
 
 static void my_numbox_draw_update(t_gobj *client, t_glist *glist)
@@ -253,15 +251,15 @@ static void my_numbox_draw_update(t_gobj *client, t_glist *glist)
                 x->x_buf[sl+1] = 0;
                 if(sl >= x->x_numwidth)
                     cp += sl - x->x_numwidth + 1;
-                pdgui_vmess(0, "crs rk rs", canvas, "itemconfigure", tag,
-                    "-fill", THISGUI->i_gopcolor, "-text", cp);
+                pdgui_canvas_itemconfigure_fill_text(canvas, tag,
+                    THISGUI->i_gopcolor, cp);
                 x->x_buf[sl] = 0;
             }
             else
             {
                 my_numbox_ftoa(x);
-                pdgui_vmess(0, "crs rk rs", canvas, "itemconfigure", tag,
-                    "-fill", THISGUI->i_gopcolor, "-text", x->x_buf);
+                pdgui_canvas_itemconfigure_fill_text(canvas, tag,
+                    THISGUI->i_gopcolor, x->x_buf);
                 x->x_buf[0] = 0;
             }
         }
@@ -269,13 +267,11 @@ static void my_numbox_draw_update(t_gobj *client, t_glist *glist)
         {
             my_numbox_ftoa(x);
             if(x->x_gui.x_fsf.x_selected)
-                pdgui_vmess(0, "crs rk rs", canvas, "itemconfigure", tag,
-                    "-fill", THISGUI->i_selectcolor,
-                    "-text", x->x_buf);
+                pdgui_canvas_itemconfigure_fill_text(canvas, tag,
+                    THISGUI->i_selectcolor, x->x_buf);
             else
-                pdgui_vmess(0, "crs rk rs", canvas, "itemconfigure", tag,
-                    "-fill", x->x_gui.x_fcol,
-                    "-text", x->x_buf);
+                pdgui_canvas_itemconfigure_fill_text(canvas, tag,
+                    x->x_gui.x_fcol, x->x_buf);
             x->x_buf[0] = 0;
         }
     }

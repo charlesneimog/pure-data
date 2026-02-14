@@ -11,6 +11,7 @@
 #include "m_pd.h"
 
 #include "g_all_guis.h"
+#include "g_api.h"
 
 #define HMARGIN 1
 #define VMARGIN 2
@@ -34,9 +35,9 @@ static void vu_update_rms(t_vu *x, t_glist *glist)
         char tag[128];
 
         sprintf(tag, "%pRCOVER", x);
-        pdgui_vmess(0, "crs iiii", glist_getcanvas(glist), "coords", tag,
-             quad1, off, quad3,
-             off + (x->x_led_size+1)*zoom*(IEM_VU_STEPS-x->x_rms));
+        pdgui_canvas_coords4(glist_getcanvas(glist), tag,
+            quad1, off, quad3,
+            off + (x->x_led_size+1)*zoom*(IEM_VU_STEPS-x->x_rms));
     }
 }
 
@@ -59,9 +60,9 @@ static void vu_update_peak(t_vu *x, t_glist *glist)
                    (x->x_led_size+1)*zoom*(IEM_VU_STEPS+1-x->x_peak) -
                    (x->x_led_size+1)*zoom/2;
 
-            pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+            pdgui_canvas_coords4(canvas, tag,
                 xpos, j, xpos + x->x_gui.x_w + zoom, j);
-            pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill",
+            pdgui_canvas_itemconfigure_color(canvas, tag, "-fill",
                 iemgui_color_hex[i]);
         }
         else
@@ -69,9 +70,9 @@ static void vu_update_peak(t_vu *x, t_glist *glist)
             int mid = xpos + x->x_gui.x_w/2;
             int pkh = PEAKHEIGHT * zoom;
 
-            pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill",
+            pdgui_canvas_itemconfigure_color(canvas, tag, "-fill",
                 x->x_gui.x_bcol);
-            pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+            pdgui_canvas_coords4(canvas, tag,
                 mid, ypos + pkh, mid, ypos + pkh);
         }
     }
@@ -98,49 +99,45 @@ static void vu_draw_io(t_vu* x, t_glist* glist, int old_snd_rcv_flags)
 
     /* re-create outlets */
     sprintf(tag, "%pOUT", x);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!snd_able)
     {
         sprintf(tag_n, "%pOUT%d", x, 0);
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos - hmargin, ypos + x->x_gui.x_h + vmargin + zoom - ioh,
             xpos - hmargin + iow, ypos + x->x_gui.x_h + vmargin,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 3, tags);
+            THISGUI->i_foregroundcolor, THISGUI->i_foregroundcolor,
+            3, tags);
 
         sprintf(tag_n, "%pOUT%d", x, 1);
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos + x->x_gui.x_w + hmargin - iow, ypos + x->x_gui.x_h + vmargin + zoom - ioh,
             xpos + x->x_gui.x_w + hmargin, ypos + x->x_gui.x_h + vmargin,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 3, tags);
+            THISGUI->i_foregroundcolor, THISGUI->i_foregroundcolor,
+            3, tags);
             /* keep label above outlets */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_label);
+        pdgui_canvas_lower(canvas, tag, tag_label);
     }
 
     sprintf(tag, "%pIN", x);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!x->x_gui.x_fsf.x_rcv_able)
     {
         sprintf(tag_n, "%pIN%d", x, 0);
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos - hmargin, ypos - vmargin,
             xpos - hmargin + iow, ypos - vmargin - zoom + ioh,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 3, tags);
+            THISGUI->i_foregroundcolor, THISGUI->i_foregroundcolor,
+            3, tags);
 
         sprintf(tag_n, "%pIN%d", x, 1);
-        pdgui_vmess(0, "crr iiii rk rk rS", canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos + x->x_gui.x_w + hmargin - iow, ypos - vmargin,
             xpos + x->x_gui.x_w + hmargin, ypos - vmargin - zoom + ioh,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 3, tags);
+            THISGUI->i_foregroundcolor, THISGUI->i_foregroundcolor,
+            3, tags);
             /* keep label above inlets */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_label);
+        pdgui_canvas_lower(canvas, tag, tag_label);
     }
 }
 
@@ -169,39 +166,38 @@ static void vu_draw_config(t_vu* x, t_glist* glist)
     SETSYMBOL(fontatoms+2, gensym(sys_fontweight));
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos - hmargin, ypos - vmargin,
         xpos+x->x_gui.x_w + hmargin, ypos+x->x_gui.x_h + vmargin);
-    pdgui_vmess(0, "crs ri rk rk", canvas, "itemconfigure", tag,
-        "-width", zoom, "-fill", x->x_gui.x_bcol,
-        "-outline", THISGUI->i_foregroundcolor);
+    pdgui_canvas_itemconfigure_width_fill_outline(canvas, tag,
+        zoom, x->x_gui.x_bcol, THISGUI->i_foregroundcolor);
 
     sprintf(tag, "%pSCALE", x);
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", THISGUI->i_selectcolor);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", THISGUI->i_selectcolor);
     else
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", x->x_gui.x_lcol);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", x->x_gui.x_lcol);
     sprintf(tag, "%pRLED", x);
-    pdgui_vmess(0, "crs ri", canvas, "itemconfigure", tag, "-width", ledw);
+    pdgui_canvas_itemconfigure_width(canvas, tag, ledw);
 
     for(i = 1; i <= IEM_VU_STEPS + 1; i++)
     {
         sprintf(tag, "%pRLED%d", x, i);
         led_col = iemgui_vu_col[i];
         yyy = k4 + k1*(k2-i);
-        pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+        pdgui_canvas_coords4(canvas, tag,
             quad1, yyy, quad3, yyy);
-        pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag,
+        pdgui_canvas_itemconfigure_color(canvas, tag,
             "-fill", iemgui_color_hex[led_col]);
 
         sprintf(tag, "%pSCALE%d", x, i);
-        pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+        pdgui_canvas_coords2(canvas, tag,
             end, yyy + k3);
         if((i+2) & 3)
-            pdgui_vmess(0, "crs rs", canvas, "itemconfigure", tag,
-            "-text", (x->x_scale)?iemgui_vu_scale_str[i]:"");
+            pdgui_canvas_itemconfigure_text(canvas, tag,
+                (x->x_scale)?iemgui_vu_scale_str[i]:"");
     }
 
     i = IEM_VU_STEPS + 1;
@@ -209,36 +205,36 @@ static void vu_draw_config(t_vu* x, t_glist* glist)
 
         /* this was already set in the loop above, overwritten here */
     sprintf(tag, "%pSCALE%d", x, i);
-    pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         end, yyy + k3);
 
-    pdgui_vmess(0, "crs rs", canvas, "itemconfigure", tag,
-        "-text", (x->x_scale)?iemgui_vu_scale_str[i]:"");
+    pdgui_canvas_itemconfigure_text(canvas, tag,
+        (x->x_scale)?iemgui_vu_scale_str[i]:"");
 
     sprintf(tag, "%pRCOVER", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         quad1 - zoom, ypos - zoom,
         quad3 + zoom, ypos - zoom + k1*IEM_VU_STEPS);
-    pdgui_vmess(0, "crs rk rk", canvas, "itemconfigure", tag,
-        "-fill", x->x_gui.x_bcol, "-outline", x->x_gui.x_bcol);
+    pdgui_canvas_itemconfigure_fill_outline(canvas, tag,
+        x->x_gui.x_bcol, x->x_gui.x_bcol);
 
     sprintf(tag, "%pPLED", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         mid, ypos + PEAKHEIGHT * zoom,
         mid, ypos + PEAKHEIGHT * zoom);
-    pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-        "-width", ledw+zoom, /* peak LED is slightly fatter */
-        "-fill", x->x_gui.x_bcol);
+    pdgui_canvas_itemconfigure_width_fill(canvas, tag,
+        ledw+zoom, /* peak LED is slightly fatter */
+        x->x_gui.x_bcol);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos+x->x_gui.x_ldx * zoom, ypos+x->x_gui.x_ldy * zoom);
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", THISGUI->i_selectcolor);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", THISGUI->i_selectcolor);
     else
-        pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-            "-font", 3, fontatoms, "-fill", x->x_gui.x_lcol);
+        pdgui_canvas_itemconfigure_font_and_color(canvas, tag,
+            3, fontatoms, "-fill", x->x_gui.x_lcol);
     iemgui_dolabel(x, &x->x_gui, x->x_gui.x_lab, 1);
 
     x->x_updaterms = x->x_updatepeak = 1;
@@ -254,39 +250,38 @@ static void vu_draw_new(t_vu *x, t_glist *glist)
     sprintf(tag_object, "%pOBJ", x);
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     for(i = 1; i < IEM_VU_STEPS+1; i++)
     {
         sprintf(tag, "%pRLED", x);
         sprintf(tag_n, "%pRLED%d", x, i);
-        pdgui_vmess(0, "crr iiii rS", canvas, "create", "line",
-            0, 0, 0, 0, "-tags", 3, tags);
+        pdgui_canvas_create_line_basic(canvas,
+            0, 0, 0, 0, 3, tags);
 
         sprintf(tag, "%pSCALE", x);
         sprintf(tag_n, "%pSCALE%d", x, i);
-        pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-            0, 0, "-anchor", "w", "-tags", 3, tags);
+        pdgui_canvas_create_text(canvas,
+            0, 0, "w", 3, tags);
     }
     /* and a final scale item */
     sprintf(tag, "%pSCALE", x);
     sprintf(tag_n, "%pSCALE%d", x, i);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 3, tags);
+    pdgui_canvas_create_text(canvas,
+        0, 0, "w", 3, tags);
 
     sprintf(tag, "%pRCOVER", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas,
+        0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pPLED", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "line",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_line_basic(canvas,
+        0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pLABEL", x);
     sprintf(tag_n, "label");
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 4, tags);
+    pdgui_canvas_create_text(canvas,
+        0, 0, "w", 4, tags);
 
     vu_draw_config(x, glist);
     vu_draw_io(x, glist, 0);
@@ -303,11 +298,11 @@ static void vu_draw_select(t_vu* x,t_glist* glist)
         col = lcol = THISGUI->i_selectcolor;
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-outline", col);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", col);
     sprintf(tag, "%pSCALE", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", lcol);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-fill", lcol);
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag, "-fill", lcol);
+    pdgui_canvas_itemconfigure_color(canvas, tag, "-fill", lcol);
 }
 
 static void vu_draw_update(t_gobj *client, t_glist *glist)

@@ -4,6 +4,7 @@
 
 #include "m_pd.h"
 #include "m_imp.h"
+#include "g_api.h"
 
 t_class *glob_pdobject;
 static t_class *maxclass;
@@ -114,7 +115,7 @@ void max_default(t_pd *x, t_symbol *s, int argc, t_atom *argv)
 
 void glob_plugindispatch(t_pd *dummy, t_symbol *s, int argc, t_atom *argv)
 {
-    pdgui_vmess("pdtk_plugin_dispatch", "a", argc, argv);
+    pdgui_plugin_dispatch(argc, argv);
 }
 
 int sys_zoom_open = 1;

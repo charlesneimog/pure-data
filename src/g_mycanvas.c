@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include "m_pd.h"
 
+#include "g_api.h"
 #include "g_all_guis.h"
 
 #ifdef _WIN32
@@ -41,30 +42,32 @@ static void my_canvas_draw_config(t_my_canvas* x, t_glist* glist)
     SETSYMBOL(fontatoms+2, gensym(sys_fontweight));
 
     sprintf(tag, "%pRECT", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos, ypos, xpos + x->x_vis_w * zoom, ypos + x->x_vis_h * zoom);
-    pdgui_vmess(0, "crs rk rk", canvas, "itemconfigure", tag,
-        "-fill", x->x_gui.x_bcol,
-        "-outline", x->x_gui.x_bcol);
+    pdgui_canvas_itemconfigure_fill_outline(canvas, tag,
+        x->x_gui.x_bcol, x->x_gui.x_bcol);
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crs iiii", canvas, "coords", tag,
+    pdgui_canvas_coords4(canvas, tag,
         xpos + offset, ypos + offset,
         xpos + offset + x->x_gui.x_w, ypos + offset + x->x_gui.x_h);
 
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-            "-width", zoom, "-outline", THISGUI->i_selectcolor);
+    {
+        pdgui_canvas_itemconfigure_int(canvas, tag, "-width", zoom);
+        pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", THISGUI->i_selectcolor);
+    }
     else
-        pdgui_vmess(0, "crs ri rk", canvas, "itemconfigure", tag,
-            "-width", zoom, "-outline", x->x_gui.x_bcol);
+    {
+        pdgui_canvas_itemconfigure_int(canvas, tag, "-width", zoom);
+        pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", x->x_gui.x_bcol);
+    }
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crs ii", canvas, "coords", tag,
+    pdgui_canvas_coords2(canvas, tag,
         xpos + x->x_gui.x_ldx * zoom,
         ypos + x->x_gui.x_ldy * zoom);
-    pdgui_vmess(0, "crs rA rk", canvas, "itemconfigure", tag,
-        "-font", 3, fontatoms,
+    pdgui_canvas_itemconfigure_font_and_color(canvas, tag, 3, fontatoms,
         "-fill", x->x_gui.x_lcol);
     iemgui_dolabel(x, &x->x_gui, x->x_gui.x_lab, 1);
 }
@@ -77,16 +80,13 @@ static void my_canvas_draw_new(t_my_canvas *x, t_glist *glist)
     sprintf(tag_object, "%pOBJ", x);
 
     sprintf(tag, "%pRECT", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pBASE", x);
-    pdgui_vmess(0, "crr iiii rS", canvas, "create", "rectangle",
-        0, 0, 0, 0, "-tags", 2, tags);
+    pdgui_canvas_create_rectangle(canvas, 0, 0, 0, 0, 2, tags);
 
     sprintf(tag, "%pLABEL", x);
-    pdgui_vmess(0, "crr ii rs rS", canvas, "create", "text",
-        0, 0, "-anchor", "w", "-tags", 4, tags);
+    pdgui_canvas_create_text(canvas, 0, 0, "w", 4, tags);
 
     my_canvas_draw_config(x, glist);
 }
@@ -97,11 +97,9 @@ static void my_canvas_draw_select(t_my_canvas* x, t_glist* glist)
     char tag[128];
     sprintf(tag, "%pBASE", x);
     if(x->x_gui.x_fsf.x_selected)
-        pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag,
-            "-outline", THISGUI->i_selectcolor);
+        pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", THISGUI->i_selectcolor);
     else
-        pdgui_vmess(0, "crs rk", canvas, "itemconfigure", tag,
-            "-outline", x->x_gui.x_bcol);
+        pdgui_canvas_itemconfigure_color(canvas, tag, "-outline", x->x_gui.x_bcol);
 }
 
 /* ------------------------ cnv widgetbehaviour----------------------------- */

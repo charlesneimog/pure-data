@@ -8,6 +8,7 @@ away before the panel does... */
 #include "m_pd.h"
 #include "g_canvas.h"
 #include "s_stuff.h"
+#include "g_api.h"
 #include <stdio.h>
 #include <string.h>
 #ifdef HAVE_UNISTD_H
@@ -128,7 +129,7 @@ void gfxstub_deleteforkey(void *key)
             if (y->x_key == key)
             {
                 t_symbol *s = gfxstub_symbol(y);
-                pdgui_vmess("destroy", "s", s->s_name);
+                pdgui_window_destroy(s->s_name);
                 y->x_owner = 0;
                 gfxstub_offlist(y);
                 didit = 1;
@@ -274,8 +275,8 @@ static void *openpanel_new(t_floatarg mode)
 static void openpanel_symbol(t_openpanel *x, t_symbol *s)
 {
     const char *path = (s && s->s_name) ? s->s_name : "\"\"";
-    pdgui_vmess("pdtk_openpanel", "ssic",
-        x->x_s->s_name, path, x->x_mode, glist_getcanvas(x->x_canvas));
+    pdgui_openpanel(x->x_s->s_name, path, x->x_mode,
+        glist_getcanvas(x->x_canvas));
 }
 
 static void openpanel_bang(t_openpanel *x)
@@ -338,8 +339,7 @@ static void *savepanel_new(void)
 static void savepanel_symbol(t_savepanel *x, t_symbol *s)
 {
     const char *path = (s && s->s_name) ? s->s_name : "\"\"";
-    pdgui_vmess("pdtk_savepanel", "ssc",
-        x->x_s->s_name, path, glist_getcanvas(x->x_canvas));
+    pdgui_savepanel(x->x_s->s_name, path, glist_getcanvas(x->x_canvas));
 }
 
 static void savepanel_bang(t_savepanel *x)
@@ -532,7 +532,7 @@ static void pdcontrol_args(t_pdcontrol *x, t_floatarg f)
 
 static void pdcontrol_browse(t_pdcontrol *x, t_symbol *s)
 {
-    pdgui_vmess("::pd_menucommands::menu_openfile", "s", s->s_name);
+    pdgui_menu_openfile(s->s_name);
 }
 
 static void pdcontrol_isvisible(t_pdcontrol *x)

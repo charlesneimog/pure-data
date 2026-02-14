@@ -8,6 +8,7 @@
 
 #include "m_pd.h"
 #include "g_canvas.h"
+#include "g_api.h"
 
     /* pointer to "globals" for templates in this pd instance */
 #define THISTMPL (pd_this->pd_gui->i_template)
@@ -1403,30 +1404,29 @@ static void curve_vis(t_gobj *z, t_glist *glist,
             outline = numbertocolor(
                 fielddesc_getfloat(&x->x_outlinecolor, template, data, 1));
 
-            pdgui_vmess(0, "crr iiii rf ri rS",
-                glist_getcanvas(glist), "create",
-                (flags & CLOSED)?"polygon":"line",
-                0, 0, 0, 0,
-                "-width", width,
-                "-smooth", !!(flags & BEZ),
-                "-tags", 3, tags);
+            if (flags & CLOSED)
+            {
+                pdgui_canvas_create_polygon_opts(glist_getcanvas(glist),
+                    width, outline, outline, !!(flags & BEZ), 3, (char **)tags);
+            }
+            else
+            {
+                pdgui_canvas_create_line_smooth(glist_getcanvas(glist),
+                    0, 0, 0, 0, width, outline, !!(flags & BEZ), 3, (char **)tags);
+            }
 
-            pdgui_vmess(0, "crs w",
-                glist_getcanvas(glist), "coords", tag,
-                2*n, pix);
+            pdgui_canvas_coords_floatwords(glist_getcanvas(glist), tag,
+                2*n, (t_float *)pix);
 
             if (flags & CLOSED)
             {
                 int fill = numbertocolor(
                     fielddesc_getfloat(&x->x_fillcolor, template, data, 1));
-                pdgui_vmess(0, "crs rk rk",
-                    glist_getcanvas(glist), "itemconfigure", tag,
-                    "-fill", fill,
-                    "-outline", outline);
+                pdgui_canvas_itemconfigure_fill_outline(glist_getcanvas(glist),
+                    tag, fill, outline);
             } else
-                pdgui_vmess(0, "crs rk",
-                    glist_getcanvas(glist), "itemconfigure", tag,
-                    "-fill", outline);
+                pdgui_canvas_itemconfigure_fill(glist_getcanvas(glist), tag,
+                    outline);
         }
         else post(
             "warning: drawing shapes need at least two points to be graphed");
@@ -1434,7 +1434,7 @@ static void curve_vis(t_gobj *z, t_glist *glist,
     else
     {
         if (n > 1)
-            pdgui_vmess(0, "crs", glist_getcanvas(glist), "delete", tag);
+            pdgui_canvas_delete(glist_getcanvas(glist), tag);
     }
 }
 
@@ -2057,16 +2057,13 @@ static void plot_vis(t_gobj *z, t_glist *glist,
                 if (i == nelem-1 || inextx != ixpix)
                 {
 
-                    pdgui_vmess(0, "crr iiii rk rf rS",
-                        glist_getcanvas(glist), "create", "rectangle",
+                    pdgui_canvas_create_rectangle_full(glist_getcanvas(glist),
                         ixpix , (int) glist_ytopixels(glist, basey +
                             fielddesc_cvttocoord(yfielddesc, minyval)),
                         inextx, (int)(glist_ytopixels(glist, basey +
                             fielddesc_cvttocoord(yfielddesc, maxyval))
                                 + linewidth),
-                        "-fill", color,
-                        "-width", 0.,
-                        "-tags", 3, tags);
+                        color, 0., 3, (char **)tags);
                     ndrawn++;
                     minyval = 1e20;
                     maxyval = -1e20;
@@ -2177,17 +2174,13 @@ static void plot_vis(t_gobj *z, t_glist *glist,
                 }
             ouch:
 
-                pdgui_vmess(0, "crr ri rk rk ri rS",
-                    glist_getcanvas(glist), "create", "polygon",
-                    "-width", (glist->gl_isgraph ? glist_getzoom(glist) : 1),
-                    "-fill", outline,
-                    "-outline", outline,
-                    "-smooth", (style == PLOTSTYLE_BEZ),
-                    "-tags", 3, tags);
+                pdgui_canvas_create_polygon_opts(glist_getcanvas(glist),
+                    (glist->gl_isgraph ? glist_getzoom(glist) : 1),
+                    outline, outline, (style == PLOTSTYLE_BEZ),
+                    3, (char **)tags);
 
-                pdgui_vmess(0, "crs w",
-                    glist_getcanvas(glist), "coords", tag0,
-                    ndrawn*2, coordinates);
+                pdgui_canvas_coords_floatwords(glist_getcanvas(glist), tag0,
+                    ndrawn*2, (t_float *)coordinates);
             }
             else if (linewidth > 0)
             {
@@ -2236,16 +2229,11 @@ static void plot_vis(t_gobj *z, t_glist *glist,
 
                 if(ndrawn)
                 {
-                    pdgui_vmess(0, "crr iiii rf rk ri rS",
-                        glist_getcanvas(glist), "create", "line",
-                        0, 0, 0, 0,
-                        "-width", linewidth,
-                        "-fill", outline,
-                        "-smooth", (style == PLOTSTYLE_BEZ),
-                        "-tags", 3, tags);
-                    pdgui_vmess(0, "crs w",
-                        glist_getcanvas(glist), "coords", tag0,
-                        ndrawn*2, coordinates);
+                    pdgui_canvas_create_line_smooth(glist_getcanvas(glist),
+                        0, 0, 0, 0, linewidth, outline,
+                        (style == PLOTSTYLE_BEZ), 3, (char **)tags);
+                    pdgui_canvas_coords_floatwords(glist_getcanvas(glist), tag0,
+                        ndrawn*2, (t_float *)coordinates);
                 }
             }
         }
@@ -2300,7 +2288,7 @@ static void plot_vis(t_gobj *z, t_glist *glist,
             }
         }
             /* and then the trace */
-        pdgui_vmess(0, "crs", glist_getcanvas(glist), "delete", tag);
+        pdgui_canvas_delete(glist_getcanvas(glist), tag);
     }
 }
 
@@ -3020,14 +3008,13 @@ static void drawtext_vis(t_gobj *z, t_glist *glist,
         SETSYMBOL(fontatoms+2, gensym(sys_fontweight));
             /* display label */
         if (*x->x_label->s_name)
-            pdgui_vmess(0, "crr ii rs rk rs rA rS",
-                glist_getcanvas(glist), "create", "text",
+            pdgui_canvas_create_text_full(glist_getcanvas(glist),
                 xloc, yloc,
-                "-anchor", "nw",
-                "-fill", color,
-                "-text", x->x_label->s_name,
-                "-font", 3, fontatoms,
-                "-tags", 2, tags);
+                "nw",
+                color,
+                x->x_label->s_name,
+                3, fontatoms,
+                2, (char **)tags);
             /* draw text */
         rtext_setcolor(rtext, color);
         drawtext_gettext(z, data, &textbuf, &textlen);
@@ -3038,7 +3025,7 @@ static void drawtext_vis(t_gobj *z, t_glist *glist,
     else
     {
         if (*x->x_label->s_name)
-            pdgui_vmess(0, "crs", glist_getcanvas(glist), "delete", tag);
+            pdgui_canvas_delete(glist_getcanvas(glist), tag);
         rtext_erase(rtext);
         rtext_free(rtext);
     }

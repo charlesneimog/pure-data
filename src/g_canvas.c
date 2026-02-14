@@ -11,6 +11,7 @@ to be different but are now unified except for some fossilized names.) */
 #include "m_imp.h"
 #include "s_stuff.h"
 #include "g_canvas.h"
+#include "g_api.h"
 #include "s_utf8.h"
 #include <string.h>
 #include "g_undo.h"
@@ -174,7 +175,7 @@ void canvas_updatewindowlist(void)
 {
             /* not if we're in a reload */
     if (!THISGUI->i_reloadingabstraction)
-        pdgui_vmess("::pd_menus::update_window_menu", 0);
+    pdgui_menus_update_window_menu();
 }
 
     /* add a glist the list of "root" canvases (toplevels without parents.) */
@@ -790,8 +791,7 @@ void canvas_reflecttitle(t_canvas *x)
         strncat(namebuf, " [edit]", MAXPDSTRING-strlen(namebuf)-1);
         namebuf[MAXPDSTRING-1] = 0;
     }
-    pdgui_vmess("pdtk_canvas_reflecttitle", "^ sss i",
-        x,
+    pdgui_canvas_reflecttitle(x,
         canvas_getdir(x)->s_name, x->gl_name->s_name, namebuf,
         x->gl_dirty);
 }
@@ -821,16 +821,14 @@ void canvas_drawredrect(t_canvas *x, int doit)
             x2 = x1 + x->gl_zoom * x->gl_pixwidth,
             y1 = x->gl_zoom * x->gl_ymargin,
             y2 = y1 + x->gl_zoom * x->gl_pixheight;
-        pdgui_vmess(0, "crr iiiiiiiiii rk ri rr rr",
-            glist_getcanvas(x), "create", "line",
+        char *tags[] = {"GOP"};
+        pdgui_canvas_create_line_poly(glist_getcanvas(x),
             x1,y1, x1,y2, x2,y2, x2,y1, x1,y1,
-            "-fill", THISGUI->i_gopcolor,
-            "-width", x->gl_zoom,
-            "-capstyle", "projecting",
-            "-tags", "GOP"); /* better: "-tags", 1, &"GOP" */
+            x->gl_zoom, "projecting", THISGUI->i_gopcolor,
+            1, tags);
     }
     else
-        pdgui_vmess(0, "crs", glist_getcanvas(x), "delete", "GOP");
+        pdgui_canvas_delete(glist_getcanvas(x), "GOP");
 }
 
     /* the window becomes "mapped" (visible and not miniaturized) or
@@ -858,7 +856,7 @@ void canvas_map(t_canvas *x, t_floatarg f)
             canvas_drawlines(x);
             if (x->gl_isgraph && x->gl_goprect)
                 canvas_drawredrect(x, 1);
-            pdgui_vmess("pdtk_canvas_getscroll", "c", x);
+            pdgui_canvas_getscroll(x);
         }
     }
     else
@@ -871,7 +869,7 @@ void canvas_map(t_canvas *x, t_floatarg f)
                 return;
             }
                 /* just clear out the whole canvas */
-            pdgui_vmess(0, "crs", x, "delete", "all");
+            pdgui_canvas_delete_all(x);
             x->gl_mapped = 0;
         }
     }
@@ -1016,14 +1014,15 @@ static void canvas_drawlines(t_canvas *x)
         while ((oc = linetraverser_next(&t)))
         {
             sprintf(tag, "l%p", oc);
-            pdgui_vmess(0, "crr iiii ri rk rS",
-                glist_getcanvas(x), "create", "line",
-                t.tr_lx1,t.tr_ly1, t.tr_lx2,t.tr_ly2,
-                "-width", (outlet_getsymbol(t.tr_outlet) == &s_signal ? 2:1)
+            char *ctags[2];
+            ctags[0] = tag;
+            ctags[1] = (char *)"cord";
+            pdgui_canvas_create_line(glist_getcanvas(x),
+                t.tr_lx1, t.tr_ly1, t.tr_lx2, t.tr_ly2,
+                (outlet_getsymbol(t.tr_outlet) == &s_signal ? 2:1)
                     * x->gl_zoom,
-                "-fill", THISGUI->i_foregroundcolor,
-
-                "-tags", 2, tags);
+                THISGUI->i_foregroundcolor,
+                2, ctags);
         }
     }
 }
@@ -1039,9 +1038,8 @@ void canvas_fixlinesfor(t_canvas *x, t_text *text)
         {
             char tag[128];
             sprintf(tag, "l%p", oc);
-            pdgui_vmess(0, "crs iiii",
-                glist_getcanvas(x), "coords", tag,
-                t.tr_lx1,t.tr_ly1, t.tr_lx2,t.tr_ly2);
+            pdgui_canvas_coords4(glist_getcanvas(x), tag,
+                t.tr_lx1, t.tr_ly1, t.tr_lx2, t.tr_ly2);
         }
     }
 }
@@ -1052,7 +1050,7 @@ static void _canvas_delete_line(t_canvas*x, t_outconnect *oc)
     if (!glist_isvisible(x))
         return;
     sprintf(tag, "l%p", oc);
-    pdgui_vmess(0, "crs", glist_getcanvas(x), "delete", tag);
+    pdgui_canvas_delete(glist_getcanvas(x), tag);
 }
 
     /* kill all lines for the object */
@@ -1467,7 +1465,7 @@ static void canvas_start_dsp(void)
 {
     t_canvas *x;
     if (THISGUI->i_dspstate) ugen_stop();
-    else pdgui_vmess("pdtk_pd_dsp", "s", "ON");
+    else pdgui_pd_audio_state(1);
     ugen_start();
 
     for (x = pd_getcanvaslist(); x; x = x->gl_next)
@@ -1483,7 +1481,7 @@ static void canvas_stop_dsp(void)
     if (THISGUI->i_dspstate)
     {
         ugen_stop();
-        pdgui_vmess("pdtk_pd_dsp", "s", "OFF");
+        pdgui_pd_audio_state(0);
         canvas_dspstate = THISGUI->i_dspstate = 0;
         if (gensym("pd-dsp-stopped")->s_thing)
             pd_bang(gensym("pd-dsp-stopped")->s_thing);
@@ -2307,7 +2305,7 @@ void glob_open(t_pd *ignore, t_symbol *name, t_symbol *dir, t_floatarg f)
         return;
     }
     if (!glob_evalfile(ignore, name, dir))
-        pdgui_vmess("::pdwindow::busyrelease", 0);
+        pdgui_pdwindow_busyrelease();
 }
 
 /* close visible subwindows */

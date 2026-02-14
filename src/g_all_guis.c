@@ -13,6 +13,7 @@
 #include "m_pd.h"
 #include "s_stuff.h"
 
+#include "g_api.h"
 #include "g_all_guis.h"
 
 #include "m_private_utils.h"
@@ -502,8 +503,7 @@ static void iemgui_dolabelpos(t_object*obj, t_iemgui*iemgui) {
         dx = 0;
         dy = 7;
     }
-    pdgui_vmess(0, "crs ii",
-        glist_getcanvas(iemgui->x_glist), "coords", tag,
+    pdgui_canvas_coords2(glist_getcanvas(iemgui->x_glist), tag,
         x0  + dx*zoom, y0 + dy*zoom);
 }
 void iemgui_dolabel(void *x, t_iemgui *iemgui, t_symbol *s, int senditup)
@@ -525,8 +525,7 @@ void iemgui_dolabel(void *x, t_iemgui *iemgui, t_symbol *s, int senditup)
         int have_label = (s != empty);
         char tag[128];
         sprintf(tag, "%pLABEL", x);
-        pdgui_vmess("pdtk_text_set", "cs s",
-            glist_getcanvas(iemgui->x_glist), tag,
+        pdgui_text_set(glist_getcanvas(iemgui->x_glist), tag,
             have_label?s->s_name:"");
         iemgui_dolabelpos(x, iemgui);
     }
@@ -571,9 +570,8 @@ void iemgui_label_font(void *x, t_iemgui *iemgui, t_symbol *s, int ac, t_atom *a
         SETSYMBOL(fontatoms+0, gensym(iemgui->x_font));
         SETFLOAT (fontatoms+1, -iemgui->x_fontsize*zoom);
         SETSYMBOL(fontatoms+2, gensym(sys_fontweight));
-        pdgui_vmess(0, "crs rA",
-            glist_getcanvas(iemgui->x_glist), "itemconfigure", tag,
-            "-font", 3, fontatoms);
+        pdgui_canvas_itemconfigure_font(glist_getcanvas(iemgui->x_glist), tag,
+            3, fontatoms);
     }
 }
 
@@ -953,30 +951,28 @@ static void iemgui_draw_iolets(t_iemgui*x, t_glist*glist, int old_snd_rcv_flags)
 
     /* re-create outlet */
     sprintf(tag, "%pOUT%d", x, 0);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!x->x_fsf.x_snd_able) {
-        pdgui_vmess(0, "crr iiii rk rk rS",
-            canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos, ypos + x->x_h + zoom - ioh, xpos + iow, ypos + x->x_h,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 2, tags);
+            THISGUI->i_foregroundcolor,
+            THISGUI->i_foregroundcolor,
+            2, tags);
         /* keep label above outlet */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_label);
+        pdgui_canvas_lower(canvas, tag, tag_label);
     }
 
     /* re-create inlet */
     sprintf(tag, "%pIN%d", x, 0);
-    pdgui_vmess(0, "crs", canvas, "delete", tag);
+    pdgui_canvas_delete(canvas, tag);
     if(!x->x_fsf.x_rcv_able) {
-        pdgui_vmess(0, "crr iiii rk rk rS",
-            canvas, "create", "rectangle",
+        pdgui_canvas_create_rectangle_filled_outline(canvas,
             xpos, ypos, xpos + iow, ypos - zoom + ioh,
-            "-fill", THISGUI->i_foregroundcolor,
-            "-outline", THISGUI->i_foregroundcolor,
-            "-tags", 2, tags);
+            THISGUI->i_foregroundcolor,
+            THISGUI->i_foregroundcolor,
+            2, tags);
         /* keep label above inlet */
-        pdgui_vmess(0, "crss", canvas, "lower", tag, tag_label);
+        pdgui_canvas_lower(canvas, tag, tag_label);
     }
 }
 
@@ -986,7 +982,7 @@ static void iemgui_draw_erase(t_iemgui* x, t_glist* glist)
     char tag_object[128];
     sprintf(tag_object, "%pOBJ", x);
 
-    pdgui_vmess(0, "crs", canvas, "delete", tag_object);
+    pdgui_canvas_delete(canvas, tag_object);
 }
 
 static void iemgui_draw_move(t_iemgui *x, t_glist *glist)
@@ -998,7 +994,7 @@ static void iemgui_draw_move(t_iemgui *x, t_glist *glist)
     char tag_object[128];
     sprintf(tag_object, "%pOBJ", x);
 
-    pdgui_vmess(0, "crs ii", canvas, "move", tag_object, dx, dy);
+    pdgui_canvas_move(canvas, tag_object, dx, dy);
 }
 
 static void iemgui_draw(t_iemgui *x, t_glist *glist, int mode)

@@ -7,6 +7,7 @@
 #include "m_pd.h"
 #include "m_imp.h"
 #include "s_stuff.h"
+#include "g_api.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <sys/timeb.h>
@@ -203,7 +204,7 @@ void sys_log_error(int type)
     if (type != ERR_NOTHING && !sched_diored &&
         (sched_counter >= sched_dioredtime))
     {
-        pdgui_vmess("pdtk_pd_dio", "i", 1);
+        pdgui_update_dio_state(1);
         sched_diored = 1;
     }
     sched_dioredtime = sched_counter + APPROXTICKSPERSEC;
@@ -351,7 +352,7 @@ void sched_set_using_audio(int flag)
         sched_referencelogicaltime = clock_getlogicaltime();
     }
 
-    pdgui_vmess("pdtk_pd_audio", "r", flag ? "on" : "off");
+    pdgui_pd_audio_state(flag);
 }
 
 int sched_get_using_audio(void)
@@ -456,7 +457,7 @@ int sched_idletask(void)
     {
         if (sched_diored && (sched_counter - sched_dioredtime > 0))
         {
-            pdgui_vmess("pdtk_pd_dio", "i", 0);
+            pdgui_update_dio_state(0);
             sched_diored = 0;
         }
         sched_nextmeterpolltime = sched_counter + APPROXTICKSPERSEC;

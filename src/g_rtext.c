@@ -9,6 +9,7 @@
 #include "s_stuff.h"
 #include "g_canvas.h"
 #include "s_utf8.h"
+#include "g_api.h"
 
 #define LMARGIN 2
 #define RMARGIN 2
@@ -633,9 +634,8 @@ static void rtext_senditup(t_rtext *x, int action, int *widthp, int *heightp,
             character is an unescaped backslash ('\') which would have confused
             tcl/tk by escaping the close brace otherwise.  The GUI code
             drops the last character in the string. */
-        pdgui_vmess("pdtk_text_new", "c S ii s i k",
-            canvas,
-            2, tags,
+        pdgui_text_new(canvas,
+            2, (char **)tags,
             x->x_xpix + lmargin, x->x_ypix + tmargin,
             tempbuf,
             guifontsize,
@@ -644,9 +644,7 @@ static void rtext_senditup(t_rtext *x, int action, int *widthp, int *heightp,
     }
     else if (action == SEND_UPDATE)
     {
-        pdgui_vmess("pdtk_text_set", "cs s",
-                  canvas, x->x_tag,
-                  tempbuf);
+        pdgui_text_set(canvas, x->x_tag, tempbuf);
         if (x->x_text && (*widthp != x->x_pixwidth ||
             *heightp != x->x_pixheight))
                 text_drawborder(x->x_text, x->x_glist, x->x_tag, 0);
@@ -654,21 +652,19 @@ static void rtext_senditup(t_rtext *x, int action, int *widthp, int *heightp,
         {
             if (selend_b > selstart_b)
             {
-                pdgui_vmess(0, "crr si",
-                    canvas, "select", "from",
-                    x->x_tag, u8_charnum(x->x_buf, selstart_b));
-                pdgui_vmess(0, "crr si",
-                    canvas, "select", "to",
-                    x->x_tag, u8_charnum(x->x_buf, selend_b) - 1);
-                pdgui_vmess(0, "crs", canvas, "focus", "");
+                pdgui_text_select_from(canvas, x->x_tag,
+                    u8_charnum(x->x_buf, selstart_b));
+                pdgui_text_select_to(canvas, x->x_tag,
+                    u8_charnum(x->x_buf, selend_b) - 1);
+                pdgui_text_focus_none(canvas);
             }
             else
             {
-                pdgui_vmess(0, "crr", canvas, "select", "clear");
-                pdgui_vmess(0, "cr si", canvas, "icursor", x->x_tag,
+                pdgui_text_select_clear(canvas);
+                pdgui_text_icursor(canvas, x->x_tag,
                     u8_charnum(x->x_buf, selstart_b));
-                pdgui_vmess("focus", "c", canvas);
-                pdgui_vmess(0, "crs", canvas, "focus", x->x_tag);
+                pdgui_window_focus(canvas);
+                pdgui_text_focus(canvas, x->x_tag);
             }
         }
     }
@@ -735,22 +731,20 @@ void rtext_draw(t_rtext *x)
 
 void rtext_erase(t_rtext *x)
 {
-    pdgui_vmess(0, "crs", glist_getcanvas(x->x_glist), "delete", x->x_tag);
+    pdgui_canvas_delete(glist_getcanvas(x->x_glist), x->x_tag);
 }
 
 void rtext_displace(t_rtext *x, int dx, int dy)
 {
     x->x_xpix += dx;
     x->x_ypix += dy;
-    pdgui_vmess(0, "crs ii", glist_getcanvas(x->x_glist), "move", x->x_tag,
-        dx, dy);
+    pdgui_canvas_move(glist_getcanvas(x->x_glist), x->x_tag, dx, dy);
 }
 
 void rtext_select(t_rtext *x, int state)
 {
-    pdgui_vmess(0, "crs rk",
-        glist_getcanvas(x->x_glist), "itemconfigure", x->x_tag,
-        "-fill", (state? THISGUI->i_selectcolor:
+    pdgui_canvas_itemconfigure_fill(glist_getcanvas(x->x_glist), x->x_tag,
+        (state? THISGUI->i_selectcolor:
             THISGUI->i_foregroundcolor));
 }
 
@@ -761,7 +755,7 @@ void rtext_activate(t_rtext *x, int state)
     t_canvas *canvas = glist_getcanvas(glist);
     if (state)
     {
-        pdgui_vmess("pdtk_text_editing", "^si", canvas, x->x_tag, 1);
+        pdgui_text_editing(canvas, x->x_tag, 1);
         glist_settexted(canvas, x);
         canvas->gl_editor->e_textdirty = 0;
         x->x_dragfrom = x->x_selstart = 0;
@@ -770,7 +764,7 @@ void rtext_activate(t_rtext *x, int state)
     }
     else
     {
-        pdgui_vmess("pdtk_text_editing", "^si", canvas, "", 0);
+        pdgui_text_editing(canvas, "", 0);
         if (glist_textedfor(canvas) == x)
             glist_settexted(canvas, 0);
         x->x_active = 0;
