@@ -9,6 +9,7 @@ away before the panel does... */
 #include "g_canvas.h"
 #include "s_stuff.h"
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
@@ -44,10 +45,11 @@ typedef struct _gfxstub
     t_pd *x_owner;
     void *x_key;
     t_symbol *x_sym;
+    t_binbuf *x_binbuf;
     struct _gfxstub *x_next;
+    unsigned int x_custom:1;
+    unsigned int x_inactive:1;
 } t_gfxstub;
-
-static t_gfxstub *gfxstub_list;
 
     /* create a new one.  the "key" is an address by which the owner
     will identify it later; if the owner only wants one dialog, this
@@ -63,6 +65,30 @@ static t_symbol*gfxstub_symbol(t_gfxstub *x)
     return gensym(namebuf);
 }
 
+static t_gfxstub *gfxstub_make(t_pd *owner, void *key, int custom)
+{
+    t_gfxstub *x = (t_gfxstub *)pd_new(gfxstub_class);
+    x->x_sym = gfxstub_symbol(x);
+    pd_bind(&x->x_pd, x->x_sym);
+    x->x_owner = owner;
+    x->x_key = key;
+    x->x_custom = custom;
+    x->x_next = class_getinstancedata(gfxstub_class);
+    class_setinstancedata(gfxstub_class, x, 0);
+    return (x);
+}
+
+static int gfxstub_rawdialog(t_pdgui_dialogfn dialogfn, void *userdata,
+    const char *cmd, const char *stub, ...)
+{
+    int accepted;
+    va_list args;
+    va_start(args, stub);
+    accepted = dialogfn(userdata, cmd, stub, 0, args);
+    va_end(args);
+    return (accepted);
+}
+
 void gfxstub_new(t_pd *owner, void *key, const char *cmd)
 {
     char buf[4*MAXPDSTRING];
@@ -70,47 +96,44 @@ void gfxstub_new(t_pd *owner, void *key, const char *cmd)
     const char *afterpercent;
     t_int afterpercentlen;
     t_gfxstub *x;
-    t_symbol *s;
-    if (pdgui_get_vmessfn(0))
+    void *userdata;
+    int custom = (pdgui_get_vmessfn(&userdata) != 0);
+    t_pdgui_dialogfn dialogfn = pdgui_get_dialogfn();
+    if (custom && !dialogfn)
         return;
-        /* if any exists with matching key, burn it. */
-    for (x = gfxstub_list; x; x = x->x_next)
-        if (x->x_key == key)
-            gfxstub_deleteforkey(key);
-    if (strlen(cmd) + 50 > 4*MAXPDSTRING)
+    gfxstub_deleteforkey(key);
+    if (!custom && strlen(cmd) + 50 > 4*MAXPDSTRING)
     {
         bug("dialog too long");
         bug("%s", cmd);
         return;
     }
-    x = (t_gfxstub *)pd_new(gfxstub_class);
-
-    s = gfxstub_symbol(x);
-    pd_bind(&x->x_pd, s);
-    x->x_owner = owner;
-    x->x_sym = s;
-    x->x_key = key;
-    x->x_next = gfxstub_list;
-    gfxstub_list = x;
+    x = gfxstub_make(owner, key, custom);
+    if (custom)
+    {
+        if (!gfxstub_rawdialog(dialogfn, userdata, cmd, x->x_sym->s_name))
+            pd_free(&x->x_pd);
+        return;
+    }
     /* only replace first %s so sprintf() doesn't crash */
     afterpercent = strchr(cmd, '%') + 2;
     afterpercentlen = afterpercent - cmd;
     strncpy(sprintfbuf, cmd, afterpercentlen);
     sprintfbuf[afterpercentlen] = '\0';
-    sprintf(buf, sprintfbuf, s->s_name);
+    sprintf(buf, sprintfbuf, x->x_sym->s_name);
     strncat(buf, afterpercent, (4*MAXPDSTRING) - afterpercentlen);
     sys_gui(buf);
 }
 
 static void gfxstub_offlist(t_gfxstub *x)
 {
-    t_gfxstub *y1, *y2;
-    if (gfxstub_list == x)
-        gfxstub_list = x->x_next;
-    else for (y1 = gfxstub_list; (y2 = y1->x_next); y1 = y2)
-        if (y2 == x)
+    t_gfxstub *head = class_getinstancedata(gfxstub_class);
+    t_gfxstub **link;
+    for (link = &head; *link; link = &(*link)->x_next)
+        if (*link == x)
     {
-        y1->x_next = y2->x_next;
+        *link = x->x_next;
+        class_setinstancedata(gfxstub_class, head, 0);
         break;
     }
 }
@@ -125,14 +148,17 @@ void gfxstub_deleteforkey(void *key)
     while (didit)
     {
         didit = 0;
-        for (y = gfxstub_list; y; y = y->x_next)
+        for (y = class_getinstancedata(gfxstub_class); y; y = y->x_next)
         {
-            if (y->x_key == key)
+            if (y->x_key == key && !y->x_inactive)
             {
-                t_symbol *s = gfxstub_symbol(y);
-                pdgui_vmess("destroy", "s", s->s_name);
                 y->x_owner = 0;
-                gfxstub_offlist(y);
+                    /* Keep custom stubs available for signoff or shutdown. */
+                if (y->x_custom)
+                    y->x_inactive = 1;
+                else
+                    gfxstub_offlist(y);
+                pdgui_vmess("destroy", "s", y->x_sym->s_name);
                 didit = 1;
                 break;
             }
@@ -145,34 +171,35 @@ void gfxstub_deleteforkey(void *key)
     /* "cancel" to request that we close the dialog window. */
 static void gfxstub_cancel(t_gfxstub *x)
 {
-    gfxstub_deleteforkey(x->x_key);
+    if (!x->x_inactive)
+        gfxstub_deleteforkey(x->x_key);
 }
 
     /* "signoff" comes from the GUI to say the dialog window closed. */
 static void gfxstub_signoff(t_gfxstub *x)
 {
-    gfxstub_offlist(x);
     pd_free(&x->x_pd);
 }
-
-static t_binbuf *gfxstub_binbuf;
 
     /* a series of "data" messages rebuilds a scalar */
 static void gfxstub_data(t_gfxstub *x, t_symbol *s, int argc, t_atom *argv)
 {
-    if (!gfxstub_binbuf)
-        gfxstub_binbuf = binbuf_new();
-    binbuf_add(gfxstub_binbuf, argc, argv);
-    binbuf_addsemi(gfxstub_binbuf);
+    if (!x->x_owner)
+        return;
+    if (!x->x_binbuf)
+        x->x_binbuf = binbuf_new();
+    binbuf_add(x->x_binbuf, argc, argv);
+    binbuf_addsemi(x->x_binbuf);
 }
     /* the "end" message terminates rebuilding the scalar */
 static void gfxstub_end(t_gfxstub *x)
 {
-    canvas_dataproperties((t_canvas *)x->x_owner,
-        (t_scalar *)x->x_key, gfxstub_binbuf);
-    if(gfxstub_binbuf)
-        binbuf_free(gfxstub_binbuf);
-    gfxstub_binbuf = 0;
+    t_binbuf *b = x->x_binbuf;
+    x->x_binbuf = 0;
+    if (x->x_owner)
+        canvas_dataproperties((t_canvas *)x->x_owner, (t_scalar *)x->x_key, b);
+    if (b)
+        binbuf_free(b);
 }
 
     /* anything else is a message from the dialog window to the owner;
@@ -185,7 +212,21 @@ static void gfxstub_anything(t_gfxstub *x, t_symbol *s, int argc, t_atom *argv)
 
 static void gfxstub_free(t_gfxstub *x)
 {
+    gfxstub_offlist(x);
+    if (x->x_binbuf)
+        binbuf_free(x->x_binbuf);
     pd_unbind(&x->x_pd, x->x_sym);
+}
+
+void pdgui_stub_closecustom(void)
+{
+    t_gfxstub *x, *next;
+    for (x = class_getinstancedata(gfxstub_class); x; x = next)
+    {
+        next = x->x_next;
+        if (x->x_custom)
+            pd_free(&x->x_pd);
+    }
 }
 
 static void gfxstub_setup(void)
@@ -203,7 +244,6 @@ static void gfxstub_setup(void)
         gensym("cancel"), 0);
 }
 
-#include <stdarg.h>
 /* pdgui_*mess() are from s_inter_gui.c */
 void pdgui_startmess(void);
 void pdgui_vamess(const char* message, const char* format, va_list args);
@@ -218,27 +258,29 @@ static void _pdguistub_vamess(const char*dest, const char*fmt, ...)
 }
 void pdgui_stub_vnew(t_pd *owner, const char* destination, void *key, const char* fmt, ...)
 {
-    t_symbol*s;
     t_gfxstub *x;
     va_list args;
+    void *userdata;
+    int custom = (pdgui_get_vmessfn(&userdata) != 0);
+    t_pdgui_dialogfn dialogfn = pdgui_get_dialogfn();
 
-    if (pdgui_get_vmessfn(0))
+    if (custom && !dialogfn)
         return;
-        /* if any exists with matching key, burn it. */
-    for (x = gfxstub_list; x; x = x->x_next)
-        if (x->x_key == key)
-            gfxstub_deleteforkey(key);
-    x = (t_gfxstub *)pd_new(gfxstub_class);
-    s = gfxstub_symbol(x);
-    pd_bind(&x->x_pd, s);
-    x->x_owner = owner;
-    x->x_sym = s;
-    x->x_key = key;
-    x->x_next = gfxstub_list;
-    gfxstub_list = x;
+    gfxstub_deleteforkey(key);
+    x = gfxstub_make(owner, key, custom);
+    if (custom)
+    {
+        int accepted;
+        va_start(args, fmt);
+        accepted = dialogfn(userdata, destination, x->x_sym->s_name, fmt, args);
+        va_end(args);
+        if (!accepted)
+            pd_free(&x->x_pd);
+        return;
+    }
 
     pdgui_startmess();
-    _pdguistub_vamess(destination, "s", s->s_name);
+    _pdguistub_vamess(destination, "s", x->x_sym->s_name);
     va_start(args, fmt);
     pdgui_vamess(0, fmt, args);
     va_end(args);

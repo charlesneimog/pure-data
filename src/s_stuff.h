@@ -366,17 +366,25 @@ typedef void (*t_pdgui_vmessfn)(void *userdata,
     const char *selector, const char *fmt, va_list args);
 typedef int (*t_pdgui_pollfn)(void *userdata);
 typedef void (*t_pdgui_closefn)(void *userdata);
+typedef int (*t_pdgui_dialogfn)(void *userdata, const char *selector,
+    const char *stub, const char *fmt, va_list args);
 
 EXTERN int sys_main_with_gui(int argc, const char **argv, t_pdgui_startfn start);
     /* Embedders select a starter while stopped. Selection survives restart. */
 EXTERN void sys_setguistart(t_pdgui_startfn start);
 EXTERN int pdgui_setup(t_pdgui_vmessfn vmess, t_pdgui_pollfn poll,
     t_pdgui_closefn closefn, void *userdata);
+    /* Optional, set after pdgui_setup. Return nonzero to accept the dialog
+    and send signoff from poll when finished. Arguments are borrowed. For
+    legacy requests selector carries opaque Tcl and fmt is NULL. */
+EXTERN void pdgui_setdialogfn(t_pdgui_dialogfn dialogfn);
 
 int sys_startgui(const char *libdir);
 void pdgui_shutdown(int destroying);
 int sys_guistarted(void);
 t_pdgui_vmessfn pdgui_get_vmessfn(void **userdata);
+t_pdgui_dialogfn pdgui_get_dialogfn(void);
+void pdgui_stub_closecustom(void);
 
 EXTERN_STRUCT _socketreceiver;
 #define t_socketreceiver struct _socketreceiver

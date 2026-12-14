@@ -158,6 +158,7 @@ struct _instanceinter
     t_pdgui_vmessfn i_guivmess;
     t_pdgui_pollfn i_guipoll;
     t_pdgui_closefn i_guiclose;
+    t_pdgui_dialogfn i_guidialog;
     void *i_guiuserdata;
 
 #ifdef _WIN32
@@ -1939,6 +1940,17 @@ int pdgui_setup(t_pdgui_vmessfn vmess, t_pdgui_pollfn poll,
     return (0);
 }
 
+void pdgui_setdialogfn(t_pdgui_dialogfn dialogfn)
+{
+    if (INTER->i_guivmess && !INTER->i_guiclosing)
+        INTER->i_guidialog = dialogfn;
+}
+
+t_pdgui_dialogfn pdgui_get_dialogfn(void)
+{
+    return (INTER->i_guiclosing ? 0 : INTER->i_guidialog);
+}
+
 void pdgui_shutdown(int destroying)
 {
     t_guiqueue *head;
@@ -1950,11 +1962,15 @@ void pdgui_shutdown(int destroying)
     INTER->i_guiclosing = 1;
         /* Send the last canvas messages before detaching the callbacks. */
     if (INTER->i_guivmess)
+    {
         sys_hidecanvases();
+        pdgui_stub_closecustom();
+    }
     INTER->i_havegui = 0;
     INTER->i_guivmess = 0;
     INTER->i_guipoll = 0;
     INTER->i_guiclose = 0;
+    INTER->i_guidialog = 0;
     INTER->i_guiuserdata = 0;
     while ((head = INTER->i_guiqueuehead))
     {
