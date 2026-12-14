@@ -173,7 +173,7 @@ static void template_addtolist(t_template *x)
 {
     x->t_next = pd_this->pd_templatelist;
     pd_this->pd_templatelist = x;
-    if (sys_havetkproc())
+    if (sys_guistarted())
          sys_queuegui((t_gobj *)(&THISTMPL->curve_motion_vertex), 0,
              template_listtogui);
 }

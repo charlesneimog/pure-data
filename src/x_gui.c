@@ -71,6 +71,8 @@ void gfxstub_new(t_pd *owner, void *key, const char *cmd)
     t_int afterpercentlen;
     t_gfxstub *x;
     t_symbol *s;
+    if (pdgui_get_vmessfn(0))
+        return;
         /* if any exists with matching key, burn it. */
     for (x = gfxstub_list; x; x = x->x_next)
         if (x->x_key == key)
@@ -220,6 +222,8 @@ void pdgui_stub_vnew(t_pd *owner, const char* destination, void *key, const char
     t_gfxstub *x;
     va_list args;
 
+    if (pdgui_get_vmessfn(0))
+        return;
         /* if any exists with matching key, burn it. */
     for (x = gfxstub_list; x; x = x->x_next)
         if (x->x_key == key)

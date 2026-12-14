@@ -150,9 +150,15 @@ struct _instanceinter
     int i_guisize;
     int i_bytessincelastping;
     unsigned int i_havetkproc:1;    /* TK process started  */
-    unsigned int i_havegui:1;       /* have TK proc and font metrics too */
+    unsigned int i_havegui:1;       /* GUI has provided font metrics */
     unsigned int i_fdschanged:1;    /* need to break fdpoll loop */
     unsigned int i_waitingforping:1;/* sent a ping out and should get answer */
+    unsigned int i_guiclosing:1;    /* custom GUI or instance is being freed */
+    t_pdgui_startfn i_guistart;
+    t_pdgui_vmessfn i_guivmess;
+    t_pdgui_pollfn i_guipoll;
+    t_pdgui_closefn i_guiclose;
+    void *i_guiuserdata;
 
 #ifdef _WIN32
     LARGE_INTEGER i_inittime;
@@ -746,6 +752,7 @@ void sys_closesocket(int sockfd)
 #define GUI_ALLOCCHUNK 8192
 #define GUI_UPDATESLICE 512 /* how much we try to do in one idle period */
 #define GUI_BYTESPERPING 1024 /* how much we send up per ping */
+#define GUI_UPDATESPERPOLL 16 /* bound self-requeueing without a byte count */
 
 static void sys_trytogetmoreguibuf(int newsize)
 {
@@ -821,11 +828,25 @@ int sys_havetkproc(void)
     return (INTER->i_havetkproc);
 }
 
+int sys_guistarted(void)
+{
+    return (INTER->i_havetkproc || INTER->i_guivmess);
+}
+
+t_pdgui_vmessfn pdgui_get_vmessfn(void **userdata)
+{
+    if (userdata)
+        *userdata = INTER->i_guiuserdata;
+    return (INTER->i_guivmess);
+}
+
 void sys_vgui(const char *fmt, ...)
 {
     int msglen, bytesleft, headwas, nwrote;
     va_list ap;
 
+    if (INTER->i_guivmess)
+        return;  /* legacy raw Tcl only goes to the socket GUI */
     if (!INTER->i_havetkproc)
     {       /* if there's no TK process just throw it to stderr */
         va_start(ap, fmt);
@@ -982,6 +1003,17 @@ void glob_ping(t_pd *dummy)
     INTER->i_waitingforping = 0;
 }
 
+static int sys_flushqueueone(void)
+{
+    t_guiqueue *head = INTER->i_guiqueuehead;
+    if (!head)
+        return (0);
+    INTER->i_guiqueuehead = head->gq_next;
+    (*head->gq_fn)(head->gq_client, head->gq_glist);
+    t_freebytes(head, sizeof(*head));
+    return (1);
+}
+
 static int sys_flushqueue(void)
 {
     int wherestop = INTER->i_bytessincelastping + GUI_UPDATESLICE;
@@ -1000,16 +1032,8 @@ static int sys_flushqueue(void)
             INTER->i_waitingforping = 1;
             return (1);
         }
-        if (INTER->i_guiqueuehead)
-        {
-            t_guiqueue *headwas = INTER->i_guiqueuehead;
-            INTER->i_guiqueuehead = headwas->gq_next;
-            (*headwas->gq_fn)(headwas->gq_client, headwas->gq_glist);
-            t_freebytes(headwas, sizeof(*headwas));
-            if (INTER->i_bytessincelastping >= wherestop)
-                break;
-        }
-        else break;
+        if (!sys_flushqueueone() || INTER->i_bytessincelastping >= wherestop)
+            break;
     }
     sys_flushtogui();
     return (1);
@@ -1037,12 +1061,15 @@ static int sys_poll_togui(void) /* returns 1 if did anything */
     us to back off from doing more updates by faking a big one itself. */
 void sys_pretendguibytes(int n)
 {
-    INTER->i_bytessincelastping += n;
+    if (!INTER->i_guivmess)
+        INTER->i_bytessincelastping += n;
 }
 
 void sys_queuegui(void *client, t_glist *glist, t_guicallbackfn f)
 {
     t_guiqueue **gqnextptr, *gq;
+    if (INTER->i_guiclosing)
+        return;
     if (!INTER->i_guiqueuehead)
         gqnextptr = &INTER->i_guiqueuehead;
     else
@@ -1084,6 +1111,15 @@ void sys_unqueuegui(void *client)
         }
 }
 
+static int sys_flushcustomqueue(void)
+{
+    int n = 0;
+    while (n < GUI_UPDATESPERPOLL && INTER->i_guivmess && INTER->i_havegui &&
+        sys_flushqueueone())
+            n++;
+    return (n != 0);
+}
+
     /* poll for any incoming packets, or for GUI updates to send.  call with
     the PD instance lock set. */
 int sys_pollgui(void)
@@ -1091,7 +1127,19 @@ int sys_pollgui(void)
     static double lasttime = 0;
     double now = 0;
     int didsomething = sys_domicrosleep(0);
-    if (!didsomething || (now = sys_getrealtime()) > lasttime + 0.5)
+    if (INTER->i_guiclosing)
+        return (didsomething);
+    if (INTER->i_guivmess)
+    {
+        if (INTER->i_guipoll)
+        {
+            outlet_setstacklim();
+            didsomething |= INTER->i_guipoll(INTER->i_guiuserdata);
+        }
+            /* Poll may have stopped or restarted the GUI. */
+        didsomething |= sys_flushcustomqueue();
+    }
+    else if (!didsomething || (now = sys_getrealtime()) > lasttime + 0.5)
     {
         didsomething |= sys_poll_togui();
         if (now)
@@ -1335,7 +1383,6 @@ static void sys_init_deken(void)
 static int sys_do_startgui(const char *libdir)
 {
     char quotebuf[MAXPDSTRING];
-    char apibuf[256], apibuf2[256];
     struct addrinfo *ailist = NULL, *ai;
     int sockfd = -1;
     int portno = -1;
@@ -1343,8 +1390,6 @@ static int sys_do_startgui(const char *libdir)
     int stdinpipe[2];
     pid_t childpid;
 #endif /* _WIN32 */
-
-    sys_init_fdpoll();
 
     if (sys_guisetportnumber)  /* GUI exists and sent us a port number */
     {
@@ -1657,6 +1702,12 @@ static int sys_do_startgui(const char *libdir)
     if (sys_hipriority)
         pdgui_vmess("pdtk_watchdog", 0);
 #endif
+    return (0);
+}
+
+static void sys_sendguistartup(void)
+{
+    char apibuf[256], apibuf2[256];
     sys_get_audio_apis(apibuf);
     sys_get_midi_apis(apibuf2);
 
@@ -1682,8 +1733,6 @@ static int sys_do_startgui(const char *libdir)
         pdgui_vmess("pdtk_pd_dsp", "s",
             THISGUI->i_dspstate ? "ON" : "OFF");
     }
-
-    return (0);
 }
 
 void sys_setrealtime(const char *libdir)
@@ -1865,33 +1914,101 @@ void sys_doneglobinit( void)
     }
 }
 
-    /* start the GUI up.  Before we actually draw our "visible" windows
-    we have to wait for the GUI to give us our font metrics, see
-    glob_initfromgui(). */
-int sys_startgui(const char *libdir)
+static void sys_hidecanvases(void)
 {
     t_canvas *x;
-    stderr_isatty = isatty(2);
     for (x = pd_getcanvaslist(); x; x = x->gl_next)
         canvas_vis(x, 0);
-    INTER->i_havegui = 0;
-    INTER->i_havetkproc = 1;
-    INTER->i_guihead = INTER->i_guitail = 0;
-    INTER->i_waitingforping = 0;
-    if (sys_do_startgui(libdir))
-    {
-        INTER->i_havetkproc = 0;
+}
+
+void sys_setguistart(t_pdgui_startfn start)
+{
+    if (!INTER->i_guiclosing && !sys_guistarted())
+        INTER->i_guistart = start;
+}
+
+int pdgui_setup(t_pdgui_vmessfn vmess, t_pdgui_pollfn poll,
+    t_pdgui_closefn closefn, void *userdata)
+{
+    if (!INTER->i_guistart || INTER->i_guiclosing || !vmess || sys_guistarted())
         return (-1);
+    INTER->i_guivmess = vmess;
+    INTER->i_guipoll = poll;
+    INTER->i_guiclose = closefn;
+    INTER->i_guiuserdata = userdata;
+    return (0);
+}
+
+void pdgui_shutdown(int destroying)
+{
+    t_guiqueue *head;
+    t_pdgui_closefn closefn = INTER->i_guiclose;
+    void *userdata = INTER->i_guiuserdata;
+    if (!INTER->i_guistart || INTER->i_guiclosing ||
+        (!INTER->i_guivmess && !destroying))
+        return;
+    INTER->i_guiclosing = 1;
+        /* Send the last canvas messages before detaching the callbacks. */
+    if (INTER->i_guivmess)
+        sys_hidecanvases();
+    INTER->i_havegui = 0;
+    INTER->i_guivmess = 0;
+    INTER->i_guipoll = 0;
+    INTER->i_guiclose = 0;
+    INTER->i_guiuserdata = 0;
+    while ((head = INTER->i_guiqueuehead))
+    {
+        INTER->i_guiqueuehead = head->gq_next;
+        t_freebytes(head, sizeof(*head));
     }
+    if (closefn)
+        closefn(userdata);
+    INTER->i_guiclosing = destroying;
+}
+
+    /* wait for font metrics before drawing windows, see glob_initfromgui(). */
+int sys_startgui(const char *libdir)
+{
+    if (INTER->i_guiclosing)
+        return (-1);
+    if (sys_guistarted())
+        return (0);
+    stderr_isatty = isatty(2);
+    sys_hidecanvases();
+    INTER->i_havegui = 0;
+    sys_init_fdpoll();
+    if (INTER->i_guistart)
+    {
+        if (INTER->i_guistart(libdir) || !INTER->i_guivmess)
+        {
+            pdgui_shutdown(0);
+            return (-1);
+        }
+    }
+    else
+    {
+        INTER->i_havetkproc = 1;
+        INTER->i_guihead = INTER->i_guitail = 0;
+        INTER->i_waitingforping = 0;
+        if (sys_do_startgui(libdir))
+        {
+            INTER->i_havetkproc = 0;
+            return (-1);
+        }
+    }
+    sys_sendguistartup();
     return (0);
 }
 
     /* Shut the GUI down. */
 void sys_stopgui(void)
 {
-    t_canvas *x;
-    for (x = pd_getcanvaslist(); x; x = x->gl_next)
-        canvas_vis(x, 0);
+    if (INTER->i_guistart)
+    {
+        pdgui_shutdown(0);
+        return;
+    }
+    sys_hidecanvases();
     sys_vgui("%s", "exit\n");
         /* flush twice just in case contents in FIFO wrapped around: */
     sys_flushtogui();
@@ -1911,9 +2028,9 @@ void sys_stopgui(void)
     if it's just "" we stop whatever gui might be running. */
 void glob_vis(void *dummy, t_symbol *s)
 {
-    if (*s->s_name && !INTER->i_havetkproc)
+    if (*s->s_name && !sys_guistarted())
         sys_startgui(s->s_name);
-    else if (!*s->s_name && INTER->i_havetkproc)
+    else if (!*s->s_name && sys_guistarted())
         sys_stopgui();
 }
 

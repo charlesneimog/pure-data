@@ -44,7 +44,6 @@ void pd_term(void);
 int sys_argparse(int argc, const char **argv);
 void sys_findprogdir(const char *progname);
 void sys_setsignalhandlers(void);
-int sys_startgui(const char *guipath);
 void sys_stopgui(void);
 void sys_setrealtime(const char *guipath);
 int m_mainloop(void);
@@ -341,6 +340,11 @@ static void print_info(int verbose, int version)
 /* this is called from main() in s_entry.c */
 int sys_main(int argc, const char **argv)
 {
+    return (sys_main_with_gui(argc, argv, 0));
+}
+
+int sys_main_with_gui(int argc, const char **argv, t_pdgui_startfn start)
+{
     int i, noprefs, ret, do_version=0, do_verbose=0;
     const char *prefsfile = "";
     char cwd[MAXPDSTRING];
@@ -441,6 +445,7 @@ int sys_main(int argc, const char **argv)
 
     sys_setsignalhandlers();
     sys_init_paths();   /* set paths before starting GUI which wants them */
+    sys_setguistart((sys_guicmd || sys_guisetportnumber) ? 0 : start);
     if (!sys_dontstartgui &&
         sys_startgui(sys_libdir->s_name))  /* start the gui */
             return (1);

@@ -451,11 +451,9 @@ int sched_idletask(void)
         rtn = 1;
     sys_unlock();
 
-        /* if there's no GUI but we're running in "realtime", here is
-        where we arrange to ping the watchdog every 2 seconds.  (If there's
-        a GUI, it initiates the ping instead to be sure there's communication
-        back and forth.) */
-    if (!sys_havegui() && sys_hipriority && sched_counter > sched_nextpingtime)
+        /* Once Tcl/Tk has initialized it pings the watchdog itself. */
+    if ((!sys_havegui() || !sys_havetkproc()) && sys_hipriority &&
+        sched_counter > sched_nextpingtime)
     {
         glob_watchdog(0);
             /* ping every 2 seconds */

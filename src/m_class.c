@@ -246,6 +246,7 @@ void pdinstance_free(t_pdinstance *x)
     t_instanceinter *inter;
     pd_setinstance(x);
     sys_lock();
+    pdgui_shutdown(1);
     pd_globallock();
 
     instanceno = x->pd_instanceno;

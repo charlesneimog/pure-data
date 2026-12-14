@@ -674,7 +674,14 @@ void libpd_set_instance(t_pdinstance *pd) {
 
 void libpd_free_instance(t_pdinstance *pd) {
 #ifdef PDINSTANCE
+  t_pdinstance *previous = pd_this;
   if (pd == &pd_maininstance) return;
+  // Keep libpd instance data available while closing a custom GUI.
+  pd_setinstance(pd);
+  sys_lock();
+  pdgui_shutdown(1);
+  sys_unlock();
+  pd_setinstance(previous);
   libpdimp_free(pd->pd_stuff->st_impdata);
   pdinstance_free(pd);
 #endif

@@ -434,6 +434,15 @@ void pdgui_endmess(void)
 void pdgui_vmess(const char* message, const char* format, ...)
 {
     va_list args;
+    void *userdata;
+    t_pdgui_vmessfn vmess = pdgui_get_vmessfn(&userdata);
+    if (vmess)
+    {
+        va_start(args, format);
+        vmess(userdata, message, format, args);
+        va_end(args);
+        return;
+    }
     if (!sys_havetkproc())
         return;
     if(!format)

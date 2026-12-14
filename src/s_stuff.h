@@ -51,7 +51,7 @@ extern int sys_debuglevel;
 extern int sys_verbose;
 EXTERN int sys_noloadbang;
 EXTERN int sys_havetkproc(void);    /* TK is up; we can post to Pd window */
-EXTERN int sys_havegui(void);       /* also have font metrics and can draw */
+EXTERN int sys_havegui(void);       /* GUI has supplied font metrics */
 extern const char *sys_guicmd;
 extern int sys_batch;
 extern char sys_devicename[];
@@ -350,6 +350,33 @@ EXTERN void sys_init_fdpoll(void);
 
 EXTERN void sys_bail(int exitcode);
 EXTERN int sys_pollgui(void);
+
+/* Experimental per-instance GUI hooks. A NULL starter selects Tcl/Tk.
+   The starter returns zero after registering a ready transport. Reply to
+   pdtk_pd_startup with "pd init" and font metrics before Pd can draw.
+   Send is required and borrows arguments until return. Poll and close are
+   optional. Dispatch Pd events from poll. It returns nonzero for work done
+   and may trigger close before returning. Callbacks must be non-blocking,
+   including on the audio thread with Pd locked. The application
+   owns the transport and serializes lifecycle changes with use of the instance.
+   Keep the instance alive and current during callbacks. The application owns
+   userdata and keeps it valid until all active callbacks have returned. */
+typedef int (*t_pdgui_startfn)(const char *libdir);
+typedef void (*t_pdgui_vmessfn)(void *userdata,
+    const char *selector, const char *fmt, va_list args);
+typedef int (*t_pdgui_pollfn)(void *userdata);
+typedef void (*t_pdgui_closefn)(void *userdata);
+
+EXTERN int sys_main_with_gui(int argc, const char **argv, t_pdgui_startfn start);
+    /* Embedders select a starter while stopped. Selection survives restart. */
+EXTERN void sys_setguistart(t_pdgui_startfn start);
+EXTERN int pdgui_setup(t_pdgui_vmessfn vmess, t_pdgui_pollfn poll,
+    t_pdgui_closefn closefn, void *userdata);
+
+int sys_startgui(const char *libdir);
+void pdgui_shutdown(int destroying);
+int sys_guistarted(void);
+t_pdgui_vmessfn pdgui_get_vmessfn(void **userdata);
 
 EXTERN_STRUCT _socketreceiver;
 #define t_socketreceiver struct _socketreceiver
